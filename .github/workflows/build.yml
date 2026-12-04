@@ -105,6 +105,7 @@ jobs:
         run: |
           DESTDIR="$PWD/stage" cmake --install build
           LSAN_OPTIONS="suppressions=$PWD/src/test/protocol/lsan.supp:print_suppressions=0" \
+          PVPGN_FUZZ_ROUNDS=300 \
             python3 src/test/protocol/test_protocol.py --install-root stage/usr/local
 
   macos:
