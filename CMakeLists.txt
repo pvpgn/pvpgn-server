@@ -70,6 +70,10 @@ elseif ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "MSVC")
 	set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
 endif()
 
+# Must come before add_subdirectory(src): src/CMakeLists.txt only adds the
+# test directory when CMAKE_TESTING_ENABLED is already set.
+enable_testing()
+
 add_subdirectory(conf)
 add_subdirectory(files)
 add_subdirectory(man)
@@ -77,8 +81,6 @@ add_subdirectory(src)
 if(WITH_LUA)
     add_subdirectory(lua)
 endif(WITH_LUA)
-
-enable_testing()
 
 # uninstall target
 configure_file(
