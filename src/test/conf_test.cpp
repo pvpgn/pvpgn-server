@@ -100,8 +100,8 @@ static void test_load_file()
 		"# a comment line\r\n"
 		"\r\n"
 		"port = 4000   # trailing comment\r\n"
-		"   enabled = false\r\n"
-		"port=5000\r\n"
+		"   enabled=false\r\n"
+		"=nameless\r\n"
 		"name = \"quoted # not a comment\"\r\n"
 		"unknown = ignored\r\n"
 		"motd = too many words\r\n"
@@ -111,8 +111,8 @@ static void test_load_file()
 	CHECK_EQ(conf_load_file(fp, conf_table), 0);
 	std::fclose(fp);
 
-	/* "port=5000" is ignored: the '=' has to be surrounded by whitespace */
 	CHECK_EQ(conf_port, 4000);
+	/* whitespace around the '=' is optional */
 	CHECK_EQ(conf_enabled, 0);
 	CHECK_STR_EQ(conf_name, "quoted # not a comment");
 	/* an unquoted value of several words is rejected, leaving the default */
@@ -124,14 +124,14 @@ static void test_load_file()
 	CHECK(fp != NULL);
 	if (!fp)
 		return;
-	std::fputs("motd = hello\n", fp);
+	std::fputs("motd= hello\nport =7000\nname=\"no spaces\"\n", fp);
 	std::rewind(fp);
 	CHECK_EQ(conf_load_file(fp, conf_table), 0);
 	std::fclose(fp);
 
-	CHECK_EQ(conf_port, 6112);
+	CHECK_EQ(conf_port, 7000);
 	CHECK_EQ(conf_enabled, 1);
-	CHECK_STR_EQ(conf_name, "default name");
+	CHECK_STR_EQ(conf_name, "no spaces");
 	CHECK_STR_EQ(conf_motd, "hello");
 
 	CHECK(conf_load_file(NULL, conf_table) < 0);
