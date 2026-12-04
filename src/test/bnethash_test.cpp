@@ -48,6 +48,31 @@ static void test_sha1_standard_vectors()
 		"84983e441c3bd26ebaae4aa1f95129e5e54670f1");
 	CHECK_STR_EQ(sha1_of("The quick brown fox jumps over the lazy dog"),
 		"2fd4e1c67a2d28fced849ee1bb76e7391b93eb12");
+	CHECK_STR_EQ(sha1_of(""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+}
+
+/* Lengths around the 64 byte block size, where the padding moves between
+ * blocks. Expected values are standard SHA-1 of that many 'a' characters. */
+static void test_sha1_block_boundaries()
+{
+	static const struct { unsigned int len; const char * hash; } cases[] = {
+		{ 55, "c1c8bbdc22796e28c0e15163d20899b65621d65a" },
+		{ 56, "c2db330f6083854c99d4b5bfb6e8f29f201be699" },
+		{ 63, "03f09f5b158a7a8cdad920bddc29b81c18a551f5" },
+		{ 64, "0098ba824b5c16427bd7a1122a5a442a25ec644d" },
+		{ 65, "11655326c708d70319be2610e8a57d9a5b959d3b" },
+		{ 119, "ee971065aaa017e0632a8ca6c77bb3bf8b1dfc56" },
+		{ 120, "f34c1488385346a55709ba056ddd08280dd4c6d6" },
+		{ 128, "ad5b3fdbcb526778c2839d2f151ea753995e26a0" },
+	};
+	char text[129];
+
+	for (unsigned int i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		std::memset(text, 'a', cases[i].len);
+		text[cases[i].len] = '\0';
+		CHECK_STR_EQ(sha1_of(text), cases[i].hash);
+	}
 }
 
 /* bnet_hash() is Battle.net's own SHA-1 variant ("broken SHA-1"), used for
@@ -110,6 +135,7 @@ static void test_null_arguments()
 int main()
 {
 	test_sha1_standard_vectors();
+	test_sha1_block_boundaries();
 	test_bnet_hash_vectors();
 	test_string_conversion();
 	test_little_endian_sha1();
