@@ -1,0 +1,448 @@
+"""Helpers for the protocol tests: start a private bnetd and talk to it.
+
+Only the Python standard library is used, so the tests run anywhere the
+server builds.
+"""
+
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def free_port():
+    """Ask the OS for a TCP port nobody is using right now."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+class Server:
+    """A bnetd started from a private copy of an installed tree.
+
+    The installed tree is copied to a temporary directory so the test never
+    touches the original accounts or logs, and the server listens only on
+    the loopback interface, on ports chosen at start-up.
+    """
+
+    def __init__(self, install_root):
+        self.install_root = os.path.abspath(install_root)
+        self.accounts = []
+        self.workdir = None
+        self.process = None
+        self.ports = {}
+        self.logfile = None
+        self._stdout = None
+
+    @staticmethod
+    def _find(root, names):
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for name in names:
+                if name in filenames:
+                    return os.path.join(dirpath, name)
+        raise RuntimeError("could not find %s under %s" % (" or ".join(names), root))
+
+    def add_account(self, username, password, **attributes):
+        """Create an account on disk before the server starts.
+
+        Extra attributes are given as key=value, with "__" standing for the
+        backslash in the attribute name: BNET__auth__admin="true".
+        """
+        self.accounts.append((username, password, attributes))
+        return self
+
+    def _write_accounts(self, root):
+        if not self.accounts:
+            return
+        users = None
+        for dirpath, dirnames, _filenames in os.walk(root):
+            if "users" in dirnames:
+                users = os.path.join(dirpath, "users")
+                break
+        if users is None:
+            raise RuntimeError("could not find the users directory under " + root)
+        for index, (username, password, attributes) in enumerate(self.accounts):
+            values = {
+                "BNET\\\\acct\\\\username": username,
+                "BNET\\\\acct\\\\userid": str(5000 + index),
+                "BNET\\\\acct\\\\passhash1": "".join("%08x" % word for word in
+                                                   xsha1(password.lower().encode("latin-1"))),
+            }
+            for key, value in attributes.items():
+                values[key.replace("__", "\\\\")] = value
+            with open(os.path.join(users, username), "w", encoding="latin-1", newline="\n") as handle:
+                for key, value in values.items():
+                    handle.write('"%s"="%s"\n' % (key, value))
+
+    def start(self, extra_config=None):
+        self.workdir = tempfile.mkdtemp(prefix="pvpgn-test-")
+        root = os.path.join(self.workdir, "root")
+        shutil.copytree(self.install_root, root)
+
+        self._write_accounts(root)
+
+        exe = self._find(root, ["bnetd.exe", "bnetd"])
+        conf = self._find(root, ["bnetd.conf"])
+        with open(conf, "r", encoding="latin-1") as handle:
+            text = handle.read()
+
+        # Unix builds bake the install prefix into every path in the config.
+        # Point those at the private copy. Windows builds use paths relative
+        # to the install root, which is used as the working directory.
+        match = re.search(r'^\s*filedir\s*=\s*"?([^"\r\n]*?)[/\\]var[/\\]pvpgn[/\\]files"?\s*$', text, re.M)
+        if match and os.path.isabs(match.group(1)):
+            baked = match.group(1)
+            conf_root = os.path.dirname(os.path.dirname(os.path.dirname(conf)))
+            for dirpath, _dirnames, filenames in os.walk(os.path.dirname(conf)):
+                for name in filenames:
+                    path = os.path.join(dirpath, name)
+                    with open(path, "rb") as handle:
+                        data = handle.read()
+                    if baked.encode() in data:
+                        with open(path, "wb") as handle:
+                            handle.write(data.replace(baked.encode(), conf_root.encode()))
+            with open(conf, "r", encoding="latin-1") as handle:
+                text = handle.read()
+            cwd = conf_root
+        else:
+            cwd = os.path.dirname(os.path.dirname(conf))
+
+        self.ports = {name: free_port() for name in ("bnet", "w3route", "telnet", "irc")}
+        self.logfile = os.path.join(self.workdir, "bnetd.log")
+        overrides = {
+            "servaddrs": '"127.0.0.1:%d"' % self.ports["bnet"],
+            "w3routeaddr": '"127.0.0.1:%d"' % self.ports["w3route"],
+            "telnetaddrs": '"127.0.0.1:%d"' % self.ports["telnet"],
+            "ircaddrs": '"127.0.0.1:%d"' % self.ports["irc"],
+            "logfile": '"%s"' % self.logfile.replace("\\", "/"),
+            "loglevels": "fatal,error,warn,info,debug,trace",
+            # never announce a test server to the public trackers
+            "track": "0",
+            "new_accounts": "true",
+        }
+        if extra_config:
+            overrides.update(extra_config)
+        # later lines win, so appending is enough to override
+        with open(conf, "a", encoding="latin-1") as handle:
+            handle.write("\n")
+            for key, value in overrides.items():
+                handle.write("%s = %s\n" % (key, value))
+
+        self._stdout = open(os.path.join(self.workdir, "stdout.log"), "wb")
+        self.process = subprocess.Popen(
+            [exe, "-f", "-c", conf], cwd=cwd,
+            stdout=self._stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        self._wait_until_listening()
+        return self
+
+    def _wait_until_listening(self, timeout=30.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.process.poll() is not None:
+                raise RuntimeError("bnetd exited with code %s during start-up\n%s"
+                                   % (self.process.returncode, self.log_tail()))
+            try:
+                socket.create_connection(("127.0.0.1", self.ports["bnet"]), timeout=1).close()
+                return
+            except OSError:
+                time.sleep(0.2)
+        raise RuntimeError("bnetd did not start listening in time\n" + self.log_tail())
+
+    def is_running(self):
+        return self.process is not None and self.process.poll() is None
+
+    def log_text(self):
+        parts = []
+        for path in (self.logfile, os.path.join(self.workdir or "", "stdout.log")):
+            try:
+                with open(path, "r", encoding="latin-1") as handle:
+                    parts.append(handle.read())
+            except OSError:
+                pass
+        return "\n".join(parts)
+
+    def log_tail(self, lines=40):
+        return "\n".join(self.log_text().splitlines()[-lines:])
+
+    def stop(self):
+        """Stop the server and return its exit code."""
+        code = None
+        if self.process is not None:
+            if self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait()
+            code = self.process.returncode
+        if self._stdout:
+            self._stdout.close()
+        return code
+
+    def cleanup(self):
+        if self.workdir:
+            shutil.rmtree(self.workdir, ignore_errors=True)
+
+
+class TextClient:
+    """A line based connection, used for the telnet/bot gateway and IRC."""
+
+    def __init__(self, port, timeout=10.0):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        self.timeout = timeout
+        self.buffer = b""
+
+    def send(self, line):
+        self.sock.sendall(line.encode("latin-1") + b"\r\n")
+
+    def read_until(self, text, timeout=None):
+        """Read until `text` shows up; return everything read up to and including it."""
+        want = text.encode("latin-1")
+        deadline = time.time() + (timeout or self.timeout)
+        while want not in self.buffer:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                raise AssertionError("timed out waiting for %r; got %r" % (text, self.buffer))
+            self.sock.settimeout(remaining)
+            try:
+                data = self.sock.recv(4096)
+            except socket.timeout:
+                continue
+            if not data:
+                raise AssertionError("connection closed while waiting for %r; got %r" % (text, self.buffer))
+            self.buffer += data
+        index = self.buffer.index(want) + len(want)
+        result, self.buffer = self.buffer[:index], self.buffer[index:]
+        return result.decode("latin-1")
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def _rol(value, count):
+    count %= 32
+    return ((value << count) | (value >> (32 - count))) & 0xffffffff
+
+
+def xsha1(data):
+    """Battle.net's "broken SHA-1", as five 32 bit words.
+
+    It differs from SHA-1 in three ways: words are little-endian, the input
+    is zero padded with no length appended, and the message schedule
+    computes ROL(1, x) where SHA-1 computes ROL(x, 1).
+    """
+    state = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+    for offset in range(0, len(data), 64):
+        words = list(struct.unpack("<16I", data[offset:offset + 64].ljust(64, b"\0")))
+        for i in range(16, 80):
+            words.append(_rol(1, (words[i - 16] ^ words[i - 8] ^ words[i - 14] ^ words[i - 3]) & 31))
+        a, b, c, d, e = state
+        for i in range(80):
+            if i < 20:
+                f, k = (b & c) | ((~b & 0xffffffff) & d), 0x5a827999
+            elif i < 40:
+                f, k = b ^ c ^ d, 0x6ed9eba1
+            elif i < 60:
+                f, k = (b & c) | (b & d) | (c & d), 0x8f1bbcdc
+            else:
+                f, k = b ^ c ^ d, 0xca62c1d6
+            a, b, c, d, e = (_rol(a, 5) + f + e + k + words[i]) & 0xffffffff, a, _rol(b, 30), c, d
+        state = [(x + y) & 0xffffffff for x, y in zip(state, (a, b, c, d, e))]
+    return state
+
+
+def password_hash(password):
+    """The hash the server stores for an account password."""
+    return struct.pack("<5I", *xsha1(password.lower().encode("latin-1")))
+
+
+# Battle.net packet ids used by the tests
+SID_ENTERCHAT = 0x0a
+SID_JOINCHANNEL = 0x0c
+SID_CHATCOMMAND = 0x0e
+SID_CHATEVENT = 0x0f
+SID_PING = 0x25
+SID_LOGONRESPONSE2 = 0x3a
+SID_CREATEACCOUNT2 = 0x3d
+SID_AUTH_INFO = 0x50
+SID_AUTH_CHECK = 0x51
+
+# chat event ids
+EID_SHOWUSER = 0x01
+EID_JOIN = 0x02
+EID_LEAVE = 0x03
+EID_WHISPER = 0x04
+EID_TALK = 0x05
+EID_CHANNEL = 0x07
+EID_WHISPERSENT = 0x0a
+EID_INFO = 0x12
+EID_ERROR = 0x13
+
+
+def tag(text):
+    """A four character tag as it goes on the wire (stored reversed)."""
+    return text.encode("ascii")[::-1]
+
+
+def cstring(data, offset):
+    """Read a NUL terminated string; return it and the offset after it."""
+    end = data.index(b"\0", offset)
+    return data[offset:end].decode("latin-1"), end + 1
+
+
+class BnetClient:
+    """A minimal game client speaking the binary Battle.net chat protocol.
+
+    Every packet is: 0xff, a packet id, the total length as a little-endian
+    16 bit number, then the payload.
+    """
+
+    def __init__(self, port, product="STAR", timeout=10.0):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        self.timeout = timeout
+        self.product = product
+        self.buffer = b""
+        self.client_token = 0x1234abcd
+        self.server_token = None
+        # the first byte selects the protocol: 1 is the game protocol
+        self.sock.sendall(b"\x01")
+
+    def send(self, packet_id, payload=b""):
+        self.sock.sendall(struct.pack("<BBH", 0xff, packet_id, len(payload) + 4) + payload)
+
+    def _fill(self, count, deadline):
+        while len(self.buffer) < count:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                raise AssertionError("timed out waiting for data from the server")
+            self.sock.settimeout(remaining)
+            try:
+                data = self.sock.recv(4096)
+            except socket.timeout:
+                continue
+            if not data:
+                raise AssertionError("the server closed the connection")
+            self.buffer += data
+
+    def recv(self, timeout=None):
+        """Return the next packet as (id, payload); pings are answered and skipped."""
+        deadline = time.time() + (timeout or self.timeout)
+        while True:
+            self._fill(4, deadline)
+            marker, packet_id, length = struct.unpack("<BBH", self.buffer[:4])
+            if marker != 0xff or length < 4:
+                raise AssertionError("bad packet header %r" % self.buffer[:4])
+            self._fill(length, deadline)
+            payload, self.buffer = self.buffer[4:length], self.buffer[length:]
+            if packet_id == SID_PING:
+                self.send(SID_PING, payload)
+                continue
+            return packet_id, payload
+
+    def expect(self, packet_id, timeout=None):
+        """Skip packets until one with the given id arrives; return its payload."""
+        deadline = time.time() + (timeout or self.timeout)
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                raise AssertionError("timed out waiting for packet 0x%02x" % packet_id)
+            got, payload = self.recv(remaining)
+            if got == packet_id:
+                return payload
+
+    def handshake(self):
+        """Identify the game and pass the version check."""
+        self.send(SID_AUTH_INFO, struct.pack("<I", 0) + tag("IX86") + tag(self.product)
+                  + struct.pack("<I", 0xd3) + tag("enUS") + struct.pack("<IiII", 0, 0, 0x409, 0x409)
+                  + b"USA\0United States\0")
+        payload = self.expect(SID_AUTH_INFO)
+        _logon_type, self.server_token = struct.unpack("<II", payload[:8])
+
+        key = struct.pack("<4I", 13, 1, 12345, 0) + b"\0" * 20
+        self.send(SID_AUTH_CHECK, struct.pack("<IIIII", self.client_token, 0x01010101, 0x12345678, 1, 0)
+                  + key + b"starcraft.exe 01/01/00 00:00:00 1000000\0tester\0")
+        payload = self.expect(SID_AUTH_CHECK)
+        return struct.unpack("<I", payload[:4])[0]
+
+    def create_account(self, username, password):
+        """Return the server's status code: 0 means the account was created."""
+        self.send(SID_CREATEACCOUNT2, password_hash(password) + username.encode("latin-1") + b"\0")
+        return struct.unpack("<I", self.expect(SID_CREATEACCOUNT2)[:4])[0]
+
+    def login(self, username, password):
+        """Return the server's status code: 0 ok, 1 no such account, 2 wrong password."""
+        tokens = struct.pack("<II", self.client_token, self.server_token)
+        proof = struct.pack("<5I", *xsha1(tokens + password_hash(password)))
+        self.send(SID_LOGONRESPONSE2, tokens + proof + username.encode("latin-1") + b"\0")
+        return struct.unpack("<I", self.expect(SID_LOGONRESPONSE2)[:4])[0]
+
+    def enter_chat(self, username):
+        """Return the name the server gave us in chat."""
+        self.send(SID_ENTERCHAT, username.encode("latin-1") + b"\0\0")
+        name, _offset = cstring(self.expect(SID_ENTERCHAT), 0)
+        return name
+
+    def join_channel(self, channel, flags=2):
+        self.send(SID_JOINCHANNEL, struct.pack("<I", flags) + channel.encode("latin-1") + b"\0")
+
+    def say(self, text):
+        self.send(SID_CHATCOMMAND, text.encode("latin-1") + b"\0")
+
+    def next_event(self, timeout=None):
+        """Return the next chat event as (event id, username, text)."""
+        payload = self.expect(SID_CHATEVENT, timeout)
+        event_id = struct.unpack("<I", payload[:4])[0]
+        username, offset = cstring(payload, 24)
+        text, _offset = cstring(payload, offset)
+        return event_id, username, text
+
+    def wait_text(self, text, timeout=None):
+        """Skip chat events until one carries exactly this text; return (event id, username)."""
+        deadline = time.time() + (timeout or self.timeout)
+        seen = []
+        while True:
+            remaining = deadline - time.time()
+            try:
+                if remaining <= 0:
+                    raise AssertionError("timed out")
+                got, who, got_text = self.next_event(remaining)
+            except AssertionError:
+                raise AssertionError("timed out waiting for chat text %r; saw %r" % (text, seen))
+            seen.append((got, who, got_text))
+            if got_text == text:
+                return got, who
+
+    def wait_event(self, event_id, username=None, timeout=None):
+        """Skip chat events until a matching one arrives; return (username, text)."""
+        deadline = time.time() + (timeout or self.timeout)
+        seen = []
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                raise AssertionError("timed out waiting for chat event 0x%02x from %r; saw %r"
+                                     % (event_id, username, seen))
+            try:
+                got, who, text = self.next_event(remaining)
+            except AssertionError:
+                raise AssertionError("timed out waiting for chat event 0x%02x from %r; saw %r"
+                                     % (event_id, username, seen))
+            seen.append((got, who, text))
+            if got == event_id and (username is None or who.lower() == username.lower()):
+                return who, text
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass

@@ -1,0 +1,7 @@
+# Known leaks in bnetd, for LeakSanitizer runs of the protocol tests:
+#     LSAN_OPTIONS=suppressions=src/test/protocol/lsan.supp
+#
+# Both are configuration data loaded once at start-up and never freed at
+# shutdown. Anything else that leaks should fail the run.
+leak:pvpgn::bnetd::i18n_load
+leak:pvpgn::bnetd::customicons_load

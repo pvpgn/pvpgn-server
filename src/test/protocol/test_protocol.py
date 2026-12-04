@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Protocol tests: start a real bnetd and drive it over its network protocols.
+
+Usage:
+    python3 test_protocol.py --install-root <directory bnetd was installed into>
+
+The install root is only read. The server runs from a temporary copy,
+listens on loopback ports picked at start-up, and is not announced to
+any tracker.
+"""
+
+import argparse
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import pvpgn_harness as harness  # noqa: E402
+
+INSTALL_ROOT = None
+SERVER = None
+
+
+def setUpModule():
+    global SERVER
+    SERVER = harness.Server(INSTALL_ROOT)
+    # accounts that need rights a client cannot give itself
+    SERVER.add_account("robot", "botpass", BNET__auth__botlogin="true")
+    SERVER.add_account("ircfan", "ircpass")
+    SERVER.add_account("boss", "bosspass", BNET__auth__admin="true", BNET__auth__command_groups="255")
+    SERVER.start()
+
+
+def tearDownModule():
+    code = SERVER.stop()
+    log = SERVER.log_text()
+    SERVER.cleanup()
+    # The server must survive everything the tests threw at it and then shut
+    # down cleanly. On Windows it is stopped with TerminateProcess, which
+    # always reports exit code 1.
+    problems = []
+    if code != (1 if os.name == "nt" else 0):
+        problems.append("exit code %s" % code)
+    for marker in ("[fatal]", "ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime error:"):
+        if marker in log:
+            problems.append("log contains %r" % marker)
+    if problems:
+        lines = log.splitlines()
+        first = next((i for i, line in enumerate(lines) if any(m in line for m in
+                      ("AddressSanitizer", "LeakSanitizer", "runtime error:", "[fatal]"))), len(lines) - 40)
+        raise AssertionError("bnetd did not run or shut down cleanly: %s\n%s"
+                             % (", ".join(problems), "\n".join(lines[max(first - 5, 0):first + 60])))
+
+
+class ProtocolTestCase(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(SERVER.is_running(), "bnetd is not running\n" + SERVER.log_tail())
+        self._clients = []
+
+    def tearDown(self):
+        for client in self._clients:
+            client.close()
+        self.assertTrue(SERVER.is_running(), "bnetd died during the test\n" + SERVER.log_tail())
+
+    def game_client(self, product="STAR"):
+        client = harness.BnetClient(SERVER.ports["bnet"], product)
+        self._clients.append(client)
+        return client
+
+    def text_client(self, service):
+        client = harness.TextClient(SERVER.ports[service])
+        self._clients.append(client)
+        return client
+
+    def logged_in(self, username, password="secret", product="STAR", create=True):
+        """A game client that has created (optionally) and logged in to an account."""
+        client = self.game_client(product)
+        self.assertEqual(client.handshake(), 0, "version check was refused")
+        if create:
+            self.assertEqual(client.create_account(username, password), 0)
+        self.assertEqual(client.login(username, password), 0)
+        return client
+
+
+class AccountTests(ProtocolTestCase):
+    def test_create_account_and_login(self):
+        client = self.game_client()
+        self.assertEqual(client.handshake(), 0)
+        self.assertEqual(client.create_account("alice", "Wonderland"), 0)
+        self.assertEqual(client.login("alice", "Wonderland"), 0)
+        self.assertEqual(client.enter_chat("alice"), "alice")
+
+    def test_password_is_not_case_sensitive(self):
+        self.logged_in("casey", "MixedCase")
+        again = self.game_client()
+        again.handshake()
+        self.assertEqual(again.login("casey", "mixedcase"), 0)
+
+    def test_wrong_password_is_refused(self):
+        self.logged_in("bob", "right")
+        other = self.game_client()
+        other.handshake()
+        self.assertEqual(other.login("bob", "wrong"), 2)
+
+    def test_unknown_account_is_refused(self):
+        client = self.game_client()
+        client.handshake()
+        self.assertEqual(client.login("nobody-here", "whatever"), 1)
+
+    def test_duplicate_account_is_refused(self):
+        self.logged_in("carol")
+        other = self.game_client()
+        other.handshake()
+        self.assertNotEqual(other.create_account("carol", "another"), 0)
+        # names differing only in case are the same account
+        self.assertNotEqual(other.create_account("CAROL", "another"), 0)
+
+    def test_invalid_account_name_is_refused(self):
+        client = self.game_client()
+        client.handshake()
+        self.assertNotEqual(client.create_account("bad name!", "secret"), 0)
+
+    def test_account_survives_reconnect(self):
+        first = self.logged_in("dave", "persist")
+        first.close()
+        second = self.logged_in("dave", "persist", create=False)
+        self.assertEqual(second.enter_chat("dave"), "dave")
+
+
+class ChatTests(ProtocolTestCase):
+    def in_channel(self, username, channel):
+        client = self.logged_in(username)
+        client.enter_chat(username)
+        client.join_channel(channel)
+        _who, text = client.wait_event(harness.EID_CHANNEL)
+        self.assertEqual(text, channel)
+        return client
+
+    def test_talk_reaches_others_in_the_channel(self):
+        erin = self.in_channel("erin", "Test Channel 1")
+        frank = self.in_channel("frank", "Test Channel 1")
+        # erin sees frank arrive
+        erin.wait_event(harness.EID_JOIN, "frank")
+
+        frank.say("hello from frank")
+        who, text = erin.wait_event(harness.EID_TALK, "frank")
+        self.assertEqual(text, "hello from frank")
+
+    def test_talk_stays_inside_the_channel(self):
+        gina = self.in_channel("gina", "Test Channel 2")
+        hank = self.in_channel("hank", "Test Channel 3")
+        heidi = self.in_channel("heidi", "Test Channel 2")
+        gina.wait_event(harness.EID_JOIN, "heidi")
+
+        heidi.say("only for channel 2")
+        gina.wait_event(harness.EID_TALK, "heidi")
+        heidi.say("/w hank marker")
+        # the whisper is the first thing hank hears from heidi
+        hank_event = hank.wait_event(harness.EID_WHISPER, "heidi")
+        self.assertEqual(hank_event[1], "marker")
+
+    def test_whisper(self):
+        ivan = self.in_channel("ivan", "Test Channel 4")
+        judy = self.in_channel("judy", "Test Channel 5")
+        ivan.say("/w judy psst")
+        who, text = judy.wait_event(harness.EID_WHISPER, "ivan")
+        self.assertEqual(text, "psst")
+        ivan.wait_event(harness.EID_WHISPERSENT, "judy")
+
+    def test_whisper_to_missing_user_is_an_error(self):
+        kim = self.in_channel("kim", "Test Channel 6")
+        kim.say("/w not-online hello")
+        kim.wait_event(harness.EID_ERROR)
+
+    def test_leaving_is_announced(self):
+        leo = self.in_channel("leo", "Test Channel 7")
+        mia = self.in_channel("mia", "Test Channel 7")
+        leo.wait_event(harness.EID_JOIN, "mia")
+        mia.join_channel("Test Channel 8")
+        leo.wait_event(harness.EID_LEAVE, "mia")
+
+    def test_find_command_matches_substrings(self):
+        self.logged_in("findable-zebra")
+        boss = self.logged_in("boss", "bosspass", create=False)
+        boss.enter_chat("boss")
+        # a case-insensitive match in the middle of the name
+        boss.say("/find ABLE-ZEB")
+        boss.wait_text("findable-zebra")
+
+    def test_admin_command_is_refused_for_ordinary_users(self):
+        nina = self.in_channel("nina", "Test Channel 9")
+        nina.say("/find nina")
+        nina.wait_text("This command is reserved for admins.")
+
+    def test_unknown_command_is_an_error(self):
+        olga = self.in_channel("olga", "Test Channel 10")
+        olga.say("/this-is-not-a-command")
+        olga.wait_event(harness.EID_ERROR)
+
+    def test_two_products_share_a_channel(self):
+        pat = self.logged_in("pat", product="STAR")
+        pat.enter_chat("pat")
+        pat.join_channel("Mixed Channel")
+        pat.wait_event(harness.EID_CHANNEL)
+        quinn = self.logged_in("quinn", product="W2BN")
+        quinn.enter_chat("quinn")
+        quinn.join_channel("Mixed Channel")
+        quinn.wait_event(harness.EID_CHANNEL)
+        pat.wait_event(harness.EID_JOIN, "quinn")
+        quinn.say("different game, same room")
+        who, text = pat.wait_event(harness.EID_TALK, "quinn")
+        self.assertEqual(text, "different game, same room")
+
+
+class TelnetTests(ProtocolTestCase):
+    def telnet_login(self, username, password):
+        telnet = self.text_client("telnet")
+        telnet.send("")
+        telnet.read_until("Username: ")
+        telnet.send(username)
+        telnet.read_until("Password: ")
+        telnet.send(password)
+        return telnet
+
+    def test_bot_account_can_log_in_and_chat(self):
+        telnet = self.telnet_login("robot", "botpass")
+        telnet.read_until("robot")
+
+        listener = self.logged_in("listener")
+        listener.enter_chat("listener")
+        telnet.send("/w listener beep")
+        who, text = listener.wait_event(harness.EID_WHISPER, "robot")
+        self.assertEqual(text, "beep")
+
+    def test_ordinary_account_may_not_use_telnet(self):
+        # telnet access has to be granted per account (BNET\auth\botlogin)
+        self.logged_in("telnet-user", "telnetpass")
+        telnet = self.telnet_login("telnet-user", "telnetpass")
+        telnet.read_until("Login failed")
+
+    def test_bad_login_is_refused(self):
+        telnet = self.text_client("telnet")
+        telnet.send("")
+        telnet.read_until("Username: ")
+        telnet.send("no-such-user")
+        telnet.read_until("Password: ")
+        telnet.send("nope")
+        telnet.read_until("Login failed")
+
+
+class IrcTests(ProtocolTestCase):
+    def irc_login(self, nick, password):
+        irc = self.text_client("irc")
+        irc.send("PASS " + password)
+        irc.send("NICK " + nick)
+        irc.send("USER %s 0 * :protocol test" % nick)
+        return irc
+
+    def test_login_join_and_talk_to_a_game_client(self):
+        irc = self.irc_login("ircfan", "ircpass")
+        irc.read_until(" 001 ircfan ")
+        irc.read_until("Authentication successful")
+
+        irc.send("JOIN #Bridge")
+        irc.read_until("JOIN #Bridge")
+        irc.read_until(" 366 ircfan #Bridge ")
+
+        # a game client in the same channel sees the IRC user and can talk both ways
+        gamer = self.logged_in("gamer")
+        gamer.enter_chat("gamer")
+        gamer.join_channel("Bridge")
+        gamer.wait_event(harness.EID_CHANNEL)
+        gamer.wait_event(harness.EID_SHOWUSER, "ircfan")
+
+        irc.send("PRIVMSG #Bridge :hello from irc")
+        who, text = gamer.wait_event(harness.EID_TALK, "ircfan")
+        self.assertEqual(text, "hello from irc")
+
+        gamer.say("hello from the game")
+        line = irc.read_until("hello from the game")
+        self.assertIn("PRIVMSG #Bridge", line)
+
+        irc.send("PING :still-there")
+        irc.read_until("PONG")
+
+    def test_wrong_password_is_not_authenticated(self):
+        irc = self.irc_login("ircfan", "not-the-password")
+        irc.read_until(" 001 ircfan ")
+        text = irc.read_until("NOTICE ircfan :Trying to authenticate with PASS")
+        irc.send("PING :done")
+        text = irc.read_until("PONG")
+        self.assertNotIn("Authentication successful", text)
+
+
+class RobustnessTests(ProtocolTestCase):
+    """Malformed input must be rejected without taking the server down."""
+
+    def test_garbage_on_the_game_port(self):
+        import socket
+        for junk in (b"\x01" + b"\xff" * 64, b"\x01\xff\x50\x04\x00", b"\x01\xff\x0e\xff\xff" + b"A" * 200,
+                     b"\x7f" * 32, b"\x01\xff\x50\x00\x00"):
+            sock = socket.create_connection(("127.0.0.1", SERVER.ports["bnet"]), timeout=5)
+            sock.sendall(junk)
+            sock.close()
+        # still serving
+        client = self.game_client()
+        self.assertEqual(client.handshake(), 0)
+
+    def test_chat_before_login_is_ignored(self):
+        client = self.game_client()
+        client.handshake()
+        client.say("I have not logged in")
+        client.join_channel("Sneaky")
+        self.assertEqual(client.create_account("late-login", "secret"), 0)
+        self.assertEqual(client.login("late-login", "secret"), 0)
+
+    def test_truncated_strings(self):
+        client = self.game_client()
+        client.handshake()
+        # an account name with no terminator
+        client.send(harness.SID_CREATEACCOUNT2, b"\0" * 20 + b"no-terminator")
+        client.send(harness.SID_LOGONRESPONSE2, b"\0" * 8)
+        other = self.game_client()
+        self.assertEqual(other.handshake(), 0)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--install-root", required=True, help="directory the server was installed into")
+    options, remaining = parser.parse_known_args()
+    INSTALL_ROOT = options.install_root
+    unittest.main(argv=[sys.argv[0]] + remaining, verbosity=2)
