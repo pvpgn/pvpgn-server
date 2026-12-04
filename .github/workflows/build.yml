@@ -50,6 +50,11 @@ jobs:
           echo "PKG=$PKG" >> "$GITHUB_ENV"
           tar -czf "$PKG.tar.gz" -C stage/usr/local pvpgn
 
+      # Starts the packaged bnetd on loopback ports and drives it as a game
+      # client, over telnet and over IRC.
+      - name: Protocol tests
+        run: python3 src/test/protocol/test_protocol.py --install-root stage/usr/local/pvpgn
+
       # Only bnetd exits 0 on --version; d2cs exits nonzero after printing
       # its version and d2dbs prints nothing (upstream quirks), so those two
       # are only checked for being present and executable.
@@ -93,6 +98,15 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+      # The same protocol tests as the other jobs, against the instrumented
+      # server. lsan.supp lists the known start-up leaks; any other leak,
+      # memory error or undefined behaviour fails the job.
+      - name: Protocol tests
+        run: |
+          DESTDIR="$PWD/stage" cmake --install build
+          LSAN_OPTIONS="suppressions=$PWD/src/test/protocol/lsan.supp:print_suppressions=0" \
+            python3 src/test/protocol/test_protocol.py --install-root stage/usr/local
+
   macos:
     name: macOS (Apple Clang, arm64)
     runs-on: macos-latest
@@ -130,6 +144,11 @@ jobs:
           PKG="pvpgn-${REF}-${GITHUB_SHA::7}-macos-arm64"
           echo "PKG=$PKG" >> "$GITHUB_ENV"
           tar -czf "$PKG.tar.gz" -C stage/usr/local pvpgn
+
+      # Starts the packaged bnetd on loopback ports and drives it as a game
+      # client, over telnet and over IRC.
+      - name: Protocol tests
+        run: python3 src/test/protocol/test_protocol.py --install-root stage/usr/local/pvpgn
 
       # Only bnetd exits 0 on --version; d2cs exits nonzero after printing
       # its version and d2dbs prints nothing (upstream quirks), so those two
@@ -183,6 +202,12 @@ jobs:
           $pkg = "pvpgn-$ref-$($env:GITHUB_SHA.Substring(0,7))-windows-x86"
           "PKG=$pkg" | Out-File -Append $env:GITHUB_ENV
           7z a "$pkg.zip" ".\stage\pvpgn\*"
+
+      # Starts the packaged bnetd on loopback ports and drives it as a game
+      # client, over telnet and over IRC.
+      - name: Protocol tests
+        shell: cmd
+        run: python src\test\protocol\test_protocol.py --install-root stage\pvpgn
 
       - name: Smoke test
         shell: pwsh
