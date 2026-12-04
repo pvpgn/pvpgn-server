@@ -20,6 +20,7 @@
 #include "common/setup_before.h"
 #include "common/bnettime.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cerrno>
@@ -93,8 +94,19 @@ namespace pvpgn
 	{
 		t_bnettime temp;
 
-		temp.u = (unsigned int)(secs*UPPER_PER_SEC);
-		temp.l = (unsigned int)(secs*LOWER_PER_SEC);
+		/* Convert to a 64 bit tick count first and split that. Casting the
+		 * tick count straight to a 32 bit integer is undefined when it does
+		 * not fit, and on ARM it saturates instead of wrapping. */
+		if (!(secs > 0.))
+		{
+			temp.u = 0;
+			temp.l = 0;
+			return temp;
+		}
+
+		const std::uint64_t ticks = (std::uint64_t)(secs*LOWER_PER_SEC);
+		temp.u = (unsigned int)(ticks >> 32);
+		temp.l = (unsigned int)(ticks & 0xffffffffU);
 
 		return temp;
 	}
