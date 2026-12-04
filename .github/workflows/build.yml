@@ -85,7 +85,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DWITH_LUA=true
-          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer"
 
       - name: Build
         run: cmake --build build -j"$(nproc)"
