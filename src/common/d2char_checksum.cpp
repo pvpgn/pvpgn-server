@@ -24,7 +24,9 @@ namespace pvpgn
 
 	extern int d2charsave_checksum(unsigned char const * data, unsigned int len, unsigned int offset)
 	{
-		int		checksum;
+		/* unsigned arithmetic: the checksum is meant to wrap around, which
+		 * is undefined behaviour for a signed int */
+		unsigned int	checksum;
 		unsigned int	i;
 		unsigned int	ch;
 
@@ -33,11 +35,11 @@ namespace pvpgn
 		for (i = 0; i < len; i++) {
 			if (i >= offset && i < offset + sizeof(int)) ch = 0;
 			else ch = *data;
-			ch += (checksum < 0);
+			ch += (checksum & 0x80000000U) ? 1 : 0;
 			checksum = 2 * checksum + ch;
 			data++;
 		}
-		return checksum;
+		return (int)checksum;
 	}
 
 }
