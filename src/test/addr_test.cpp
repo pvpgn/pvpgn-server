@@ -95,8 +95,8 @@ static void test_netaddr()
 		netaddr_destroy(net);
 	}
 
-	/* mask given as a dotted quad */
-	net = netaddr_create_str("10.1.2.0/255.255.255.0");
+	/* mask given as a dotted quad; host bits in the address are dropped */
+	net = netaddr_create_str("10.1.2.3/255.255.255.0");
 	CHECK(net != NULL);
 	if (net)
 	{
@@ -111,6 +111,15 @@ static void test_netaddr()
 	{
 		CHECK_EQ(netaddr_contains_addr_num(net, 0x01020304), 1);
 		CHECK_EQ(netaddr_contains_addr_num(net, 0x01020305), 0);
+		netaddr_destroy(net);
+	}
+
+	net = netaddr_create_str("192.168.77.1/1");
+	CHECK(net != NULL);
+	if (net)
+	{
+		CHECK_EQ(netaddr_contains_addr_num(net, 0x80000001), 1);
+		CHECK_EQ(netaddr_contains_addr_num(net, 0x7fffffff), 0);
 		netaddr_destroy(net);
 	}
 

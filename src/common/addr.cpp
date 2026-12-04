@@ -457,9 +457,12 @@ namespace pvpgn
 			}
 			/* for example, 8 -> 11111111000000000000000000000000 */
 			if (netmask != 0)
-				netmask = ~((1 << (32 - netmask)) - 1);
+				netmask = ~((1U << (32 - netmask)) - 1);
 		}
 		netaddr->mask = netmask;
+		/* drop any host bits, so "10.1.2.3/24" means the 10.1.2.0 network
+		 * instead of a network that no address can ever match */
+		netaddr->ip &= netmask;
 
 		xfree(temp);
 
