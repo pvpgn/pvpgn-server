@@ -11,6 +11,9 @@ any tracker.
 
 import argparse
 import os
+import random
+import socket
+import struct
 import sys
 import unittest
 
@@ -28,6 +31,7 @@ def setUpModule():
     # accounts that need rights a client cannot give itself
     SERVER.add_account("robot", "botpass", BNET__auth__botlogin="true")
     SERVER.add_account("ircfan", "ircpass")
+    SERVER.add_account("fuzzer", "fuzzpass")
     SERVER.add_account("boss", "bosspass", BNET__auth__admin="true", BNET__auth__command_groups="255")
     SERVER.start()
 
@@ -297,7 +301,6 @@ class RobustnessTests(ProtocolTestCase):
     """Malformed input must be rejected without taking the server down."""
 
     def test_garbage_on_the_game_port(self):
-        import socket
         for junk in (b"\x01" + b"\xff" * 64, b"\x01\xff\x50\x04\x00", b"\x01\xff\x0e\xff\xff" + b"A" * 200,
                      b"\x7f" * 32, b"\x01\xff\x50\x00\x00"):
             sock = socket.create_connection(("127.0.0.1", SERVER.ports["bnet"]), timeout=5)
@@ -323,6 +326,116 @@ class RobustnessTests(ProtocolTestCase):
         client.send(harness.SID_LOGONRESPONSE2, b"\0" * 8)
         other = self.game_client()
         self.assertEqual(other.handshake(), 0)
+
+
+class RegressionTests(ProtocolTestCase):
+    """One test per bug found by sending malformed packets."""
+
+    def test_ladder_request_with_huge_count(self):
+        # The count used to drive a loop of up to 2^32 iterations, which
+        # froze the whole server for every logged in client that asked.
+        client = self.logged_in("ladderfan")
+        client.send(harness.SID_GETLADDERDATA,
+                    harness.tag("STAR") + struct.pack("<IIII", 1, 0, 0, 0xffffffff))
+        reply = client.expect(harness.SID_GETLADDERDATA, timeout=10)
+        count = struct.unpack("<I", reply[16:20])[0]
+        # the reply holds as many entries as fit in one packet, and says so:
+        # every entry of this empty ladder has the same size
+        self.assertGreater(count, 0)
+        self.assertLess(count, 100)
+        self.assertEqual((len(reply) - 20) % count, 0)
+
+        # and the server is still answering other clients
+        other = self.game_client()
+        self.assertEqual(other.handshake(), 0)
+
+    def test_extrawork_data_without_terminator(self):
+        # The data was read as a C string, running past the end of the
+        # packet when it had no terminator. Visible under AddressSanitizer.
+        client = self.logged_in("extraworker")
+        client.send(harness.SID_EXTRAWORK, struct.pack("<hh", 1, 4) + b"ABCD")
+        client.send(harness.SID_EXTRAWORK, struct.pack("<hh", 1, -1) + b"A" * 3000)
+        client.send(harness.SID_EXTRAWORK, struct.pack("<hh", 1, 0x7fff))
+        self.assertEqual(client.enter_chat("extraworker"), "extraworker")
+
+
+class RandomPacketTests(ProtocolTestCase):
+    """Throw seeded random packets at the server at every stage of a session.
+
+    The server may drop the connection, but it must keep running and stay
+    responsive. This is most useful against a sanitizer build, where any
+    out-of-bounds access it provokes is reported when the server stops.
+    Set PVPGN_FUZZ_ROUNDS to run more (or fewer) connections per seed.
+    """
+
+    PRODUCTS = ("STAR", "SEXP", "W2BN", "D2DV", "D2XP", "WAR3", "W3XP", "DRTL", "JSTR")
+    SIZES = (0, 1, 2, 3, 4, 7, 8, 16, 20, 24, 33, 64, 200, 1000, 3000)
+
+    def payload(self, rng):
+        kind = rng.randrange(6)
+        size = rng.choice(self.SIZES)
+        if kind == 0:
+            return bytes(rng.getrandbits(8) for _ in range(size))
+        if kind == 1:
+            return b"\xff" * size
+        if kind == 2:
+            return b"\0" * size
+        if kind == 3:
+            return b"A" * size
+        if kind == 4:
+            return struct.pack("<I", rng.choice((0, 1, 0xffffffff, 0x7fffffff, 0x80000000))) * max(1, size // 4)
+        return bytes(rng.getrandbits(8) for _ in range(size // 2)) + b"name\0%s%n%x\0"
+
+    def run_seed(self, seed, rounds):
+        rng = random.Random(seed)
+        last = None
+        for round_number in range(rounds):
+            stage = rng.randrange(4)
+            try:
+                client = harness.BnetClient(SERVER.ports["bnet"], rng.choice(self.PRODUCTS), timeout=10)
+            except OSError as error:
+                self.fail("server stopped accepting connections (seed %d, round %d, last packet %r): %s"
+                          % (seed, round_number, last, error))
+            try:
+                if stage >= 1:
+                    client.handshake()
+                if stage >= 2:
+                    client.login("fuzzer", "fuzzpass")
+                if stage >= 3:
+                    client.enter_chat("fuzzer")
+                    client.join_channel("Fuzz")
+                for _ in range(rng.randrange(1, 12)):
+                    packet_id = rng.randrange(256)
+                    payload = self.payload(rng)
+                    last = (stage, packet_id, len(payload), payload[:24])
+                    if rng.randrange(10) == 0:
+                        # a header whose length disagrees with the payload
+                        length = rng.choice((0, 3, 4, 5, 0xffff, max(0, len(payload) + 4 + rng.randrange(-4, 5))))
+                        client.sock.sendall(struct.pack("<BBH", 0xff, packet_id, length) + payload)
+                    else:
+                        client.send(packet_id, payload)
+                client.sock.settimeout(0.05)
+                try:
+                    client.sock.recv(65536)
+                except OSError:
+                    pass
+            except (AssertionError, OSError):
+                # being disconnected for sending rubbish is fine
+                pass
+            finally:
+                client.close()
+            self.assertTrue(SERVER.is_running(),
+                            "bnetd died (seed %d, round %d, last packet %r)\n%s"
+                            % (seed, round_number, last, SERVER.log_tail()))
+
+        # still able to serve a well behaved client
+        client = self.game_client()
+        self.assertEqual(client.handshake(), 0)
+
+    def test_random_packets(self):
+        rounds = int(os.environ.get("PVPGN_FUZZ_ROUNDS", "60"))
+        for seed in (1, 2, 3):
+            self.run_seed(seed, rounds)
 
 
 if __name__ == "__main__":
