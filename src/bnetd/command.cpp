@@ -3955,6 +3955,8 @@ namespace pvpgn
 					account = (t_account *)entry_get_data(curr);
 					if ((tname = accountlist_find_vague_account(account, text)) != NULL) {
 						message_send_text(c, message_type_info, c, tname);
+						/* leaving the traversal early: the entry is ours to release */
+						hashtable_entry_release(curr);
 						return 0;
 					}
 				}
