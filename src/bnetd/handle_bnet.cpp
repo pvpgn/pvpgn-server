@@ -4613,12 +4613,21 @@ namespace pvpgn
 					bn_int_set(&entry.ttest[4], 0);	//
 					bn_int_set(&entry.ttest[5], 0);	//
 
-					packet_append_data(rpacket, &entry, sizeof(entry));
+					{
+						/* use a space so the client won't show the user's own account when double-clicked on */
+						char const *entryname = account ? account_get_name(account) : NULL;
+						if (!entryname)
+							entryname = " ";
 
-					if (account)
-						packet_append_string(rpacket, account_get_name(account));
-					else
-						packet_append_string(rpacket, " ");	/* use a space so the client won't show the user's own account when double-clicked on */
+						/* The count comes from the client. Stop once the reply is
+						 * full instead of looping over it (up to 2^32 times) and
+						 * sending a truncated packet. */
+						if (packet_get_size(rpacket) + sizeof(entry) + std::strlen(entryname) + 1 > MAX_PACKET_SIZE)
+							break;
+
+						packet_append_data(rpacket, &entry, sizeof(entry));
+						packet_append_string(rpacket, entryname);
+					}
 				}
 
 				bn_int_set(&rpacket->u.server_ladderreply.count, i - start);
@@ -4990,7 +4999,8 @@ namespace pvpgn
 				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad CLAN_CREATEINVITEREQ packet (missing clantag)", conn_get_socket(c));
 				return -1;
 			}
-			clantag = *((int *)packet_get_data_const(packet, offset, 4));
+			/* the tag is not aligned inside the packet, so copy it out */
+			std::memcpy(&clantag, packet_get_data_const(packet, offset, 4), sizeof(clantag));
 			offset += 4;
 
 			if ((rpacket = packet_create(packet_class_bnet))) {
@@ -5591,8 +5601,15 @@ namespace pvpgn
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad EXTRAWORK packet (missing or too long data)", conn_get_socket(c));
 					return -1;
 				}
-				// extract substring with given length
-				data_s = std::string(data).substr(0, length);
+				// Extract a string of at most the given length. The data is not
+				// necessarily NUL terminated, so never read past the packet.
+				{
+					std::size_t avail = packet_get_size(packet) - sizeof(t_client_extrawork);
+					if (length >= 0 && (std::size_t)length < avail)
+						avail = (std::size_t)length;
+					const void * end = std::memchr(data, '\0', avail);
+					data_s.assign(data, end ? (std::size_t)((const char *)end - data) : avail);
+				}
 				eventlog(eventlog_level_debug, __FUNCTION__, "[{}] Received EXTRAWORK packet with GameType: {} and Length: {} ({})", conn_get_socket(c), gametype, length, data_s.c_str());
 			
 	#ifdef WITH_LUA
