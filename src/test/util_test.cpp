@@ -141,6 +141,11 @@ static void test_hex()
 	/* returns the number of bytes converted */
 	CHECK_EQ(hex_to_str(text, data, 4), 4);
 	CHECK_EQ(std::memcmp(data, raw, 4), 0);
+
+	/* lower case digits are accepted too */
+	std::memset(data, 0, sizeof(data));
+	CHECK_EQ(hex_to_str("00 7f ff 1a ", data, 4), 4);
+	CHECK_EQ(std::memcmp(data, raw, 4), 0);
 }
 
 static void test_misc()

@@ -113,8 +113,13 @@ static void test_tags()
 	CHECK_STR_EQ(buf, "STA");
 	CHECK(bn_int_tag_get(&i, buf, 0) < 0);
 
-	/* bn_short_tag_set() is deliberately not covered: it reads tag[2] and
-	 * tag[3], past the end of a two character tag. Nothing calls it. */
+	bn_short s;
+	CHECK_EQ(bn_short_tag_set(&s, "AB"), 0);
+	CHECK_EQ(s[0], 'B');
+	CHECK_EQ(s[1], 'A');
+	CHECK_EQ(bn_short_tag_eq(s, "AB"), 0);
+	CHECK_EQ(bn_short_tag_get(&s, buf, sizeof(buf)), 0);
+	CHECK_STR_EQ(buf, "AB");
 
 	bn_long l;
 	CHECK_EQ(bn_long_tag_set(&l, "ABCDEFGH"), 0);

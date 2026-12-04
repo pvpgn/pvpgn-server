@@ -126,6 +126,20 @@ static void test_replace()
 
 	CHECK(str_replace(NULL, rep, with) == NULL);
 
+	/* nothing to search for gives an unchanged copy */
+	char nothing[] = "";
+	out = str_replace(orig, nothing, with);
+	CHECK_STR_EQ(out, "a-b-c");
+	xfree(out);
+	out = str_replace(orig, NULL, with);
+	CHECK_STR_EQ(out, "a-b-c");
+	xfree(out);
+
+	/* a NULL replacement removes the matches */
+	out = str_replace(orig, rep, NULL);
+	CHECK_STR_EQ(out, "abc");
+	xfree(out);
+
 	CHECK(str_replace_nl("line one\\nline two\\n") == "line one\nline two\n");
 	CHECK(str_replace_nl("no newline") == "no newline");
 

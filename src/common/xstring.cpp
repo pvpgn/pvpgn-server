@@ -280,12 +280,15 @@ namespace pvpgn
 		if (!orig)
 			return nullptr;
 
-		if (!rep)
-			std::strcpy(rep, "");
+		// nothing to search for: return a plain copy (an empty search
+		// string would otherwise match forever)
+		if (!rep || !*rep)
+			return xstrdup(orig);
 		int len_rep = std::strlen(rep);
 
+		char empty[] = "";
 		if (!with)
-			std::strcpy(with, "");
+			with = empty;
 		int len_with = std::strlen(with);
 
 		// number of replacements
