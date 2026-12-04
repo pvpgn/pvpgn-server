@@ -341,13 +341,18 @@ namespace pvpgn
 	// (case insensitive)
 	extern bool find_substr(char * input, const char * find)
 	{
+		if (!input || !find)
+			return false;
+
 		std::string str1(input);
 		std::string str2(find);
+		if (str2.empty())
+			return true;
 
-		return std::lexicographical_compare(
+		return std::search(
 			str1.begin(), str1.end(),
 			str2.begin(), str2.end(),
-			[](char ch1, char ch2) { return std::toupper(ch1) == std::toupper(ch2); }
-		);
+			[](char ch1, char ch2) { return std::toupper((unsigned char)ch1) == std::toupper((unsigned char)ch2); }
+		) != str1.end();
 	}
 }

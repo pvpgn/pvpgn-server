@@ -132,6 +132,27 @@ static void test_replace()
 	CHECK(std_to_string(6112) == "6112");
 }
 
+static void test_find_substr()
+{
+	char name[] = "DarkTemplar";
+	CHECK(find_substr(name, "Dark"));
+	CHECK(find_substr(name, "templar"));
+	CHECK(find_substr(name, "KTEM"));
+	CHECK(find_substr(name, "DarkTemplar"));
+	CHECK(find_substr(name, ""));
+
+	/* shares letters at the same positions, but is not a substring */
+	CHECK(!find_substr(name, "Dork"));
+	CHECK(!find_substr(name, "xaxx"));
+	CHECK(!find_substr(name, "Templars"));
+	CHECK(!find_substr(name, "DarkTemplarX"));
+
+	char empty[] = "";
+	CHECK(!find_substr(empty, "a"));
+	CHECK(!find_substr(NULL, "a"));
+	CHECK(!find_substr(name, NULL));
+}
+
 int main()
 {
 	test_case_and_hex_digits();
@@ -140,5 +161,6 @@ int main()
 	test_strtoargv();
 	test_arraytostr();
 	test_replace();
+	test_find_substr();
 	return pvpgn_test::test_result();
 }
