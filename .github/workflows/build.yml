@@ -39,6 +39,9 @@ jobs:
       - name: Build
         run: cmake --build build -j"$(nproc)"
 
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
       - name: Package
         run: |
           DESTDIR="$PWD/stage" cmake --install build
@@ -89,6 +92,9 @@ jobs:
       - name: Build
         run: cmake --build build -j"$(sysctl -n hw.ncpu)"
 
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
       - name: Package
         run: |
           DESTDIR="$PWD/stage" cmake --install build
@@ -130,6 +136,10 @@ jobs:
       - name: Build
         shell: cmd
         run: cmake --build build --config RelWithDebInfo
+
+      - name: Test
+        shell: cmd
+        run: ctest --test-dir build -C RelWithDebInfo --output-on-failure
 
       # Windows install dirs are relative to the prefix (self-contained,
       # relocatable layout), so --prefix at install time is all that's needed.
