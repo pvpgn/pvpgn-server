@@ -132,6 +132,72 @@ class AccountTests(ProtocolTestCase):
         self.assertEqual(second.enter_chat("dave"), "dave")
 
 
+class Warcraft3LoginTests(ProtocolTestCase):
+    """The Warcraft III login: the password is proven, never sent."""
+
+    # 0 is plain success; 14 is success plus "please register an e-mail address"
+    LOGGED_IN = (0, 14)
+
+    def w3_client(self, product="W3XP"):
+        client = self.game_client(product)
+        self.assertEqual(client.handshake(), 0)
+        return client
+
+    def test_create_account_and_login(self):
+        client = self.w3_client()
+        self.assertEqual(client.create_account_srp("Arthas", "Frostmourne"), 0)
+        status, server_proof_ok = client.login_srp("Arthas", "Frostmourne")
+        self.assertIn(status, self.LOGGED_IN)
+        # the server proved in turn that it holds the right verifier
+        self.assertTrue(server_proof_ok)
+        self.assertEqual(client.enter_chat("Arthas"), "Arthas")
+
+    def test_name_and_password_are_not_case_sensitive(self):
+        client = self.w3_client()
+        self.assertEqual(client.create_account_srp("Jaina", "Proudmoore"), 0)
+        again = self.w3_client("WAR3")
+        status, server_proof_ok = again.login_srp("JAINA", "proudmoore")
+        self.assertIn(status, self.LOGGED_IN)
+        self.assertTrue(server_proof_ok)
+
+    def test_wrong_password_is_refused(self):
+        client = self.w3_client()
+        self.assertEqual(client.create_account_srp("Thrall", "Doomhammer"), 0)
+        other = self.w3_client()
+        status, _server_proof_ok = other.login_srp("Thrall", "doomhammer2")
+        self.assertEqual(status, 2)
+
+    def test_unknown_account_is_refused(self):
+        client = self.w3_client()
+        status, _server_proof_ok = client.login_srp("NoSuchHero", "whatever")
+        self.assertEqual(status, 1)
+
+    def test_duplicate_account_is_refused(self):
+        client = self.w3_client()
+        self.assertEqual(client.create_account_srp("Uther", "Lightbringer"), 0)
+        self.assertNotEqual(client.create_account_srp("uther", "another"), 0)
+
+    def test_long_password(self):
+        # name, ':' and password together are exactly one 64 byte hash block
+        client = self.w3_client()
+        password = "p" * 55
+        self.assertEqual(client.create_account_srp("Illidan8", password), 0)
+        status, server_proof_ok = client.login_srp("Illidan8", password)
+        self.assertIn(status, self.LOGGED_IN)
+        self.assertTrue(server_proof_ok)
+
+    def test_chat_with_a_legacy_client(self):
+        hero = self.w3_client()
+        self.assertEqual(hero.create_account_srp("Tyrande", "Whisperwind"), 0)
+        self.assertIn(hero.login_srp("Tyrande", "Whisperwind")[0], self.LOGGED_IN)
+        hero.enter_chat("Tyrande")
+        marine = self.logged_in("marine")
+        marine.enter_chat("marine")
+        marine.say("/w Tyrande hello from another game")
+        who, text = hero.wait_event(harness.EID_WHISPER, "marine")
+        self.assertEqual(text, "hello from another game")
+
+
 class ChatTests(ProtocolTestCase):
     def in_channel(self, username, channel):
         client = self.logged_in(username)

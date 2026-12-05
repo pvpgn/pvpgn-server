@@ -4,6 +4,7 @@ Only the Python standard library is used, so the tests run anywhere the
 server builds.
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -279,6 +280,9 @@ SID_CREATEACCOUNT2 = 0x3d
 SID_AUTH_INFO = 0x50
 SID_EXTRAWORK = 0x4b
 SID_AUTH_CHECK = 0x51
+SID_AUTH_ACCOUNTCREATE = 0x52
+SID_AUTH_ACCOUNTLOGON = 0x53
+SID_AUTH_ACCOUNTLOGONPROOF = 0x54
 
 # chat event ids
 EID_SHOWUSER = 0x01
@@ -290,6 +294,64 @@ EID_CHANNEL = 0x07
 EID_WHISPERSENT = 0x0a
 EID_INFO = 0x12
 EID_ERROR = 0x13
+
+
+class Srp:
+    """The client side of the Warcraft III login (Battle.net's SRP variant).
+
+    Written from the protocol description, not from the server code: the
+    group is a 256 bit prime with generator 47, every number travels as 32
+    little-endian bytes, and the hash is ordinary SHA-1. The password never
+    leaves the client; the server only stores a salt and a verifier.
+    """
+
+    N = 0xF8FF1A8B619918032186B68CA092B5557E976C78C73212D91216F6658523C787
+    G = 47
+
+    def __init__(self, username, password, private_key=0x1F2E3D4C5B6A79880123456789ABCDEF0FEDCBA9876543211122334455667788):
+        self.username = username.upper().encode("latin-1")
+        self.password = password.upper().encode("latin-1")
+        self.a = private_key % self.N
+        self.A = pow(self.G, self.a, self.N)
+        self.key = None
+        self.proof = None
+
+    @staticmethod
+    def _bytes(number, size=32):
+        return number.to_bytes(size, "little")
+
+    @staticmethod
+    def _sha1(data):
+        return hashlib.sha1(data).digest()
+
+    def _private_value(self, salt):
+        inner = self._sha1(self.username + b":" + self.password)
+        return int.from_bytes(self._sha1(salt + inner), "little")
+
+    def verifier(self, salt):
+        """What the server stores when the account is created."""
+        return self._bytes(pow(self.G, self._private_value(salt), self.N))
+
+    def public_key(self):
+        return self._bytes(self.A)
+
+    def client_proof(self, salt, server_public_key):
+        """The proof that we know the password, given the server's challenge."""
+        B = int.from_bytes(server_public_key, "little")
+        x = self._private_value(salt)
+        u = int.from_bytes(self._sha1(server_public_key)[:4], "big")
+        secret = self._bytes(pow((B - pow(self.G, x, self.N)) % self.N, self.a + u * x, self.N))
+        # the session key interleaves the hashes of the even and the odd bytes
+        even, odd = self._sha1(secret[0::2]), self._sha1(secret[1::2])
+        self.key = bytes(b for pair in zip(even, odd) for b in pair)
+        group = bytes(a ^ b for a, b in zip(self._sha1(bytes([self.G])), self._sha1(self._bytes(self.N))))
+        self.proof = self._sha1(group + self._sha1(self.username) + salt + self.public_key()
+                                + server_public_key + self.key)
+        return self.proof
+
+    def expected_server_proof(self):
+        """What the server must answer to show that it knows the verifier."""
+        return self._sha1(self.public_key() + self.proof + self.key)
 
 
 def tag(text):
@@ -388,6 +450,31 @@ class BnetClient:
         proof = struct.pack("<5I", *xsha1(tokens + password_hash(password)))
         self.send(SID_LOGONRESPONSE2, tokens + proof + username.encode("latin-1") + b"\0")
         return struct.unpack("<I", self.expect(SID_LOGONRESPONSE2)[:4])[0]
+
+    def create_account_srp(self, username, password, salt=None):
+        """Create a Warcraft III style account; return the server's status code."""
+        salt = salt or bytes(range(100, 132))
+        verifier = Srp(username, password).verifier(salt)
+        self.send(SID_AUTH_ACCOUNTCREATE, salt + verifier + username.encode("latin-1") + b"\0")
+        return struct.unpack("<I", self.expect(SID_AUTH_ACCOUNTCREATE)[:4])[0]
+
+    def login_srp(self, username, password):
+        """Log in with the Warcraft III handshake.
+
+        Returns (status, server proof is valid). The status is that of the
+        first step that failed, or 0.
+        """
+        srp = Srp(username, password)
+        self.send(SID_AUTH_ACCOUNTLOGON, srp.public_key() + username.encode("latin-1") + b"\0")
+        reply = self.expect(SID_AUTH_ACCOUNTLOGON)
+        status = struct.unpack("<I", reply[:4])[0]
+        if status != 0:
+            return status, False
+        salt, server_public_key = reply[4:36], reply[36:68]
+        self.send(SID_AUTH_ACCOUNTLOGONPROOF, srp.client_proof(salt, server_public_key))
+        reply = self.expect(SID_AUTH_ACCOUNTLOGONPROOF)
+        status = struct.unpack("<I", reply[:4])[0]
+        return status, reply[4:24] == srp.expected_server_proof()
 
     def enter_chat(self, username):
         """Return the name the server gave us in chat."""
