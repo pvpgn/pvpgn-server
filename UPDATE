@@ -14,6 +14,39 @@ NOTE: If updating through several versions (example if updating from 1.7.1 to
 version in between and including the last one (ex. you have to go through 
 1.7.1 to 1.7.2 update info, then 1.7.2 to 1.7.3, and so on until 1.7.4 to 1.7.5)
 
+ Updating from 1.99.7.2.1 to 1.99.8.0.0
+========================================
+Behaviour changes to check before you upgrade:
+- all *.conf files read as "name = value" : a line written without spaces
+    around the equals sign ("name=value") used to be rejected with a
+    "missing =" error in the log, and the default value was used. Such lines
+    now take effect. Search your logs or config files for them.
+- conf/address_translation.conf and other network lists : a network written
+    with host bits set, such as 10.1.2.3/255.255.255.0, used to match no
+    address at all. It is now read as 10.1.2.0/255.255.255.0, so a rule that
+    did nothing before can start to apply.
+- conf/bnetd.conf : the shipped default for "track" changed from 0 to 60, so
+    a server installed with the new default file reports itself to the
+    tracking servers in "trackaddrs". Set "track = 0" to keep it private.
+
+Configuration files changed:
+- conf/bnetd.conf : "topicfile" now points to topics.json (see below)
+- conf/bnetd.conf : added "email_verification_file", "verify_account_email",
+    "verify_account_email_expiration", "verify_account_email_from_address",
+    "verify_account_email_from_name" and the "smtp_*" options for the new
+    optional account email verification (off by default)
+- conf/d2cs.conf : a client can ask for a specific game server from
+    "gameservlist" by naming it "GS1", "GS2", ... in the game description
+- conf/command_groups.conf : added entry for the new "/email" command
+- conf/sql_DB_layout.conf : added the "acct_email_verified" column and the
+    "emailverification" table; update this file if your accounts are on SQL
+- conf/versioncheck.json : new and updated client version entries
+
+Configuration files added:
+- conf/topics.json : channel topics, replaces conf/topics.conf
+- conf/email_verification.conf : text of the verification email
+- conf/cacert.pem : certificate authorities used when sending email
+
  Updating from 1.99.0-CVS
 =========================
 Configuration files changed:

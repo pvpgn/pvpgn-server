@@ -1,5 +1,44 @@
 PvPGN Version History:
 
+ Changelog for 1.99.8.0.0 (since 1.99.7.2.1)
+=============================================
+ -- See the UPDATE file for what to check in your configuration.
+
+[SECURITY]
+  -- fixed: any logged in client could freeze the whole server with a single
+     ladder request
+  -- fixed: read past the end of the packet in the extra work reply handler
+  -- fixed: use after free in the anongame queue, dangling pointers in the
+     /connections and /gameinfo commands, double free in d2dbs
+
+[NEW]
+  -- optional account email verification, with mail sent over SMTP, and the
+     /email command
+  -- channel topics are stored in topics.json
+  -- d2cs: a client can pick a game server by naming it in the game description
+  -- several valid checksums per client version in versioncheck.json
+  -- MySQL 8 support
+  -- Diablo II game server (d2gs) sources for 1.13c are included and built on
+     Windows; this target is beta
+  -- Docker and docker-compose files
+
+[FIXES]
+  -- wrong timestamps on ARM (for example Apple silicon and Raspberry Pi)
+  -- Warcraft III accounts created with a plain text password of certain
+     lengths got a wrong verifier
+  -- Command & Conquer: Renegade crash during login and server listing
+  -- Warcraft II game speed is read from the game description
+  -- crash on repeated /rehash, crash on channels without a short name
+  -- memory leak in the /find command
+  -- configuration lines without spaces around the equals sign are accepted
+  -- network masks with host bits set match the network they describe
+
+[BUILD AND TESTS]
+  -- packages for Linux, macOS and Windows are built for every change
+  -- unit tests for the common library and protocol tests that drive a running
+     server, also run with address and undefined behaviour sanitizers
+  -- Windows packages can be installed to any folder
+
  Changelog for SVN TRUNK (since 1.8.5)
 =========================================
  -- The list of changes mentioned in here is most probably incomplete.
