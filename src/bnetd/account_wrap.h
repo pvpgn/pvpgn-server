@@ -56,6 +56,7 @@ namespace pvpgn
 
 		extern char const * account_get_pass(t_account * account);
 		extern int account_set_pass(t_account * account, char const * passhash1);
+		extern std::string account_unusable_pass();
 
 		extern char const * account_get_salt(t_account * account);
 		extern int account_set_salt(t_account * account, char const * salt);

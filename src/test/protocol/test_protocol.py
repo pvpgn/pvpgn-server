@@ -25,6 +25,40 @@ INSTALL_ROOT = None
 SERVER = None
 
 
+def raw_attribute(data):
+    """The way the server stores binary account attributes."""
+    return "".join("%02X " % byte for byte in data)
+
+
+def hash_text(words):
+    return "".join("%08x" % word for word in words)
+
+
+def old_warcraft3_accounts():
+    """Accounts as older servers stored them: name -> (password, salt, verifier, passhash1)."""
+    accounts = {}
+    nothing = hash_text(harness.xsha1(b""))
+
+    def verifier_for(name, password, wanted):
+        for counter in range(1, 200000):
+            salt = counter.to_bytes(32, "little")
+            verifier = harness.Srp(name, password).verifier(salt)
+            if wanted(verifier):
+                return salt, verifier
+        raise RuntimeError("no suitable salt found")
+
+    # the usual case: no NUL among the first 17 bytes of the verifier
+    salt, verifier = verifier_for("oldhero", "Kingslayer", lambda v: 0 not in v[:17])
+    accounts["oldhero"] = ("Kingslayer", salt, verifier, nothing)
+    # an early NUL: the bytes before it were hashed as if they were the password
+    salt, verifier = verifier_for("oldmage", "Fireball", lambda v: 0 in v[1:4] and 0 != v[0]
+                                  and all(32 < byte < 127 for byte in v[:v.index(0)]))
+    accounts["oldmage"] = ("Fireball", salt, verifier, hash_text(harness.xsha1(verifier[:verifier.index(0)].lower())))
+    salt, verifier = verifier_for("bothgames", "Shared1", lambda v: True)
+    accounts["bothgames"] = ("Shared1", salt, verifier, hash_text(harness.xsha1(b"shared1")))
+    return accounts
+
+
 def setUpModule():
     global SERVER
     SERVER = harness.Server(INSTALL_ROOT)
@@ -33,6 +67,9 @@ def setUpModule():
     SERVER.add_account("ircfan", "ircpass")
     SERVER.add_account("fuzzer", "fuzzpass")
     SERVER.add_account("boss", "bosspass", BNET__auth__admin="true", BNET__auth__command_groups="255")
+    for name, (password, salt, verifier, passhash) in old_warcraft3_accounts().items():
+        SERVER.add_account(name, password, BNET__acct__passhash1=passhash,
+                           BNET__acct__salt=raw_attribute(salt), BNET__acct__verifier=raw_attribute(verifier))
     SERVER.start()
 
 
@@ -196,6 +233,65 @@ class Warcraft3LoginTests(ProtocolTestCase):
         marine.say("/w Tyrande hello from another game")
         who, text = hero.wait_event(harness.EID_WHISPER, "marine")
         self.assertEqual(text, "hello from another game")
+
+
+class Warcraft3LegacyPasswordTests(ProtocolTestCase):
+    """An account made by a Warcraft III client has no password that the older
+    games could check, so those logins must be refused. Older servers stored
+    a hash for them that was not derived from the password."""
+
+    def legacy_login(self, username, password):
+        client = self.game_client("STAR")
+        self.assertEqual(client.handshake(), 0)
+        return client.login(username, password)
+
+    def login_with_stored_hash(self, username, words):
+        """Warcraft III login that answers the challenge with a password hash."""
+        client = self.game_client("W3XP")
+        self.assertEqual(client.handshake(), 0)
+        client.send(harness.SID_AUTH_ACCOUNTLOGON, bytes(32) + username.encode("latin-1") + b"\0")
+        self.assertEqual(struct.unpack("<I", client.expect(harness.SID_AUTH_ACCOUNTLOGON)[:4])[0], 0)
+        client.send(harness.SID_AUTH_ACCOUNTLOGONPROOF, struct.pack("<5I", *words))
+        return struct.unpack("<I", client.expect(harness.SID_AUTH_ACCOUNTLOGONPROOF)[:4])[0]
+
+    def assert_srp_login(self, username, password):
+        client = self.game_client("W3XP")
+        self.assertEqual(client.handshake(), 0)
+        status, server_proof_ok = client.login_srp(username, password)
+        self.assertIn(status, Warcraft3LoginTests.LOGGED_IN)
+        self.assertTrue(server_proof_ok)
+
+    def test_new_account_has_no_legacy_password(self):
+        client = self.game_client("W3XP")
+        self.assertEqual(client.handshake(), 0)
+        self.assertEqual(client.create_account_srp("Sylvanas", "Windrunner"), 0)
+        client.close()
+        self.assertEqual(self.legacy_login("Sylvanas", ""), 2)
+        self.assertEqual(self.legacy_login("Sylvanas", "Windrunner"), 2)
+        self.assertEqual(self.login_with_stored_hash("Sylvanas", harness.xsha1(b"")), 2)
+        self.assert_srp_login("Sylvanas", "Windrunner")
+
+    def test_old_account_with_hash_of_nothing(self):
+        password = old_warcraft3_accounts()["oldhero"][0]
+        self.assertEqual(self.legacy_login("oldhero", ""), 2)
+        self.assertEqual(self.login_with_stored_hash("oldhero", harness.xsha1(b"")), 2)
+        self.assert_srp_login("oldhero", password)
+        self.assertEqual(self.legacy_login("oldhero", ""), 2)
+
+    def test_old_account_with_hash_of_verifier_bytes(self):
+        password, _salt, verifier, _passhash = old_warcraft3_accounts()["oldmage"]
+        leftover = verifier[:verifier.index(0)].lower()
+        self.assertEqual(self.legacy_login("oldmage", leftover.decode("ascii")), 2)
+        self.assertEqual(self.login_with_stored_hash("oldmage", harness.xsha1(leftover)), 2)
+        self.assert_srp_login("oldmage", password)
+
+    def test_account_with_a_real_legacy_password_keeps_it(self):
+        # an account that has both a verifier and a hash of its password,
+        # as created by a client that sent the password itself
+        password = old_warcraft3_accounts()["bothgames"][0]
+        self.assertEqual(self.legacy_login("bothgames", password), 0)
+        self.assert_srp_login("bothgames", password)
+        self.assertEqual(self.legacy_login("bothgames", "wrong"), 2)
 
 
 class ChatTests(ProtocolTestCase):

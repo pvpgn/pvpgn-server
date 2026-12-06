@@ -751,17 +751,22 @@ namespace pvpgn
 				return 0;
 			}
 
-			char lpass[20] = {};
-			if (plainpass)
+			/* The older games log in with a hash of the password. We can only
+			   store one when we were sent the password itself; a client that
+			   sent a verifier gets a hash that no password matches. */
+			std::string legacy_pass;
+			if (presume_plainpass)
 			{
-				/* convert plaintext password to lowercase for sc etc. */
+				char lpass[20] = {};
 				std::snprintf(lpass, sizeof lpass, "%s", plainpass);
 				strtolower(lpass);
+				bnet_hash(&sc_hash, std::strlen(lpass), lpass);
+				legacy_pass = hash_get_str(sc_hash);
 			}
+			else
+				legacy_pass = account_unusable_pass();
 
-			//set password hash for sc etc.
-			bnet_hash(&sc_hash, std::strlen(lpass), lpass);
-			if (!(account = accountlist_create_account(username, hash_get_str(sc_hash))))
+			if (!(account = accountlist_create_account(username, legacy_pass.c_str())))
 			{
 				bn_int_set(&rpacket->u.server_createaccount_w3.result, SERVER_CREATEACCOUNT_W3_RESULT_EXIST);
 			}
@@ -774,9 +779,6 @@ namespace pvpgn
 					srp3.setSalt(salt);
 					BigInt verifier = srp3.getVerifier();
 					account_verifier = (const char*)verifier.getData(32, 4, false);
-				}
-				else {
-					//NEED TO TAG ACCOUNT AS "SC PASS BROKEN"
 				}
 				account_set_salt(account, account_salt);
 				account_set_verifier(account, account_verifier);
