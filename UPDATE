@@ -16,6 +16,22 @@ version in between and including the last one (ex. you have to go through
 
  Updating from 1.99.7.2.1 to 1.99.8.0.0
 ========================================
+Security, please read:
+- Accounts created by a Warcraft III client were stored with a legacy
+    password hash that was not derived from their password (in most cases
+    the hash of an empty password). Anyone could log into such an account
+    from Starcraft, Diablo or Warcraft II, or by answering the Warcraft III
+    login challenge with that hash. All earlier versions are affected.
+    This version refuses those logins and replaces the stored hash the first
+    time it is read. Nothing needs to be done to the account files or tables,
+    but upgrade as soon as you can, and if you run web pages or tools that
+    check "passhash1" themselves, note that they accept an empty password
+    for these accounts until the server has repaired them.
+    One rare case cannot be detected: for about one account in sixteen the
+    hash was computed from the first few bytes of the verifier instead, and
+    if the owner later changed the password from a Warcraft III client those
+    bytes are gone. If in doubt, reset the passwords of such accounts.
+
 Behaviour changes to check before you upgrade:
 - all *.conf files read as "name = value" : a line written without spaces
     around the equals sign ("name=value") used to be rejected with a

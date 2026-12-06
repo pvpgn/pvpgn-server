@@ -5,6 +5,8 @@ PvPGN Version History:
  -- See the UPDATE file for what to check in your configuration.
 
 [SECURITY]
+  -- fixed: an account created by a Warcraft III client could be logged into
+     without its password. Affects all earlier versions; see UPDATE
   -- fixed: any logged in client could freeze the whole server with a single
      ladder request
   -- fixed: read past the end of the packet in the extra work reply handler
