@@ -77,7 +77,7 @@ namespace pvpgn
 			unsigned int rowCount;
 		} t_odbc_res;
 
-		static t_sql_row *odbc_alloc_row(t_odbc_res *result, SQLINTEGER *sizes);
+		static t_sql_row *odbc_alloc_row(t_odbc_res *result, SQLLEN *&sizes);
 		static t_odbc_rowSet *odbc_alloc_rowSet();
 		static int odbc_Result(SQLRETURN retCode);
 		static void odbc_Error(SQLSMALLINT type, void *obj, t_eventlog_level level, const char *function);
@@ -86,7 +86,7 @@ namespace pvpgn
 		static HENV env = SQL_NULL_HENV;
 		static HDBC con = SQL_NULL_HDBC;
 
-		static SQLINTEGER ROWCOUNT = 0;
+		static SQLLEN ROWCOUNT = 0;
 
 #ifndef RUNTIME_LIBS
 #define p_SQLAllocEnv		SQLAllocEnv
@@ -251,7 +251,7 @@ namespace pvpgn
 
 			/* Store rows. */
 			do {
-				SQLINTEGER *sizes = NULL;
+				SQLLEN *sizes = NULL;
 				t_sql_row *row = odbc_alloc_row(res, sizes);
 				if (!row) {
 					sql_odbc_free_result(res);
@@ -438,7 +438,7 @@ namespace pvpgn
 			End t_sql_engine Interface methods.
 			************************************************/
 
-		static t_sql_row* odbc_alloc_row(t_odbc_res *result, SQLINTEGER *sizes)
+		static t_sql_row* odbc_alloc_row(t_odbc_res *result, SQLLEN *&sizes)
 		{
 			int i, fieldCount;
 			HSTMT stmt = result->stmt;
@@ -451,7 +451,7 @@ namespace pvpgn
 				return NULL;
 			}
 			row[fieldCount] = NULL;
-			sizes = (SQLINTEGER *)xcalloc(sizeof *sizes, fieldCount);
+			sizes = (SQLLEN *)xcalloc(sizeof *sizes, fieldCount);
 
 			for (i = 0; i < fieldCount; i++)
 			{
@@ -480,7 +480,7 @@ namespace pvpgn
 		static void odbc_Error(SQLSMALLINT type, void *obj, t_eventlog_level level, const char *function)
 		{
 			SQLCHAR mState[6] = "\0";
-			long native = 0;
+			SQLINTEGER native = 0;
 			SQLSMALLINT mTextLen;
 			short i = 0;
 
