@@ -291,24 +291,36 @@ def start_server(install_root, accounts=(), extra_config=None):
     Clients of both dialects may connect to either WOL port; the server
     tells them apart by the product they announce.
     """
-    server = harness.Server(install_root)
-    for account in accounts:
-        username, password = account[0], account[1]
-        attributes = dict(account[2]) if len(account) > 2 else {}
-        attributes.setdefault("WOL__auth__apgar", apgar(password))
-        server.add_account(username, password, **attributes)
-    ports = {name: harness.free_port() for name in ("wolv1", "wolv2", "wgameres", "apireg")}
-    config = {
-        "wolv1addrs": '"127.0.0.1:%d"' % ports["wolv1"],
-        "wolv2addrs": '"127.0.0.1:%d"' % ports["wolv2"],
-        "wgameresaddrs": '"127.0.0.1:%d"' % ports["wgameres"],
-        "apiregaddrs": '"127.0.0.1:%d"' % ports["apireg"],
-    }
-    if extra_config:
-        config.update(extra_config)
-    server.start(extra_config=config)
-    server.ports.update(ports)
-    return server
+    # This server listens on ten ports. Another program can take one of them
+    # between the moment it is picked and the moment the server opens it, so
+    # a failed start is tried again with new ports.
+    for attempt in range(3):
+        server = harness.Server(install_root)
+        for account in accounts:
+            username, password = account[0], account[1]
+            attributes = dict(account[2]) if len(account) > 2 else {}
+            attributes.setdefault("WOL__auth__apgar", apgar(password))
+            server.add_account(username, password, **attributes)
+        ports = {name: harness.free_port() for name in ("wolv1", "wolv2", "wgameres", "apireg")}
+        config = {
+            "wolv1addrs": '"127.0.0.1:%d"' % ports["wolv1"],
+            "wolv2addrs": '"127.0.0.1:%d"' % ports["wolv2"],
+            "wgameresaddrs": '"127.0.0.1:%d"' % ports["wgameres"],
+            "apiregaddrs": '"127.0.0.1:%d"' % ports["apireg"],
+        }
+        if extra_config:
+            config.update(extra_config)
+        try:
+            server.start(extra_config=config)
+        except RuntimeError as error:
+            server.stop()
+            server.cleanup()
+            if attempt == 2:
+                raise
+            print("the test server did not start, trying again:\n%s" % error, file=sys.stderr)
+            continue
+        server.ports.update(ports)
+        return server
 
 
 def sanitizer_reports(log):

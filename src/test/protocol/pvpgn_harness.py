@@ -16,13 +16,29 @@ import tempfile
 import time
 
 
+_PORTS_GIVEN = set()
+
+
 def free_port():
-    """Ask the OS for a TCP port nobody is using right now."""
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
+    """Ask the OS for a port nobody is using right now, for TCP and for UDP
+    (bnetd opens both on its game port), and never give the same one twice."""
+    for _attempt in range(200):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        if port in _PORTS_GIVEN:
+            continue
+        datagram = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            datagram.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        finally:
+            datagram.close()
+        _PORTS_GIVEN.add(port)
+        return port
+    raise RuntimeError("could not find a free port")
 
 
 class Server:
@@ -278,7 +294,10 @@ class Server:
         return "\n".join(parts)
 
     def log_tail(self, lines=40):
-        return "\n".join(self.log_text().splitlines()[-lines:])
+        """The errors the servers logged, then the last lines of the logs."""
+        text = self.log_text().splitlines()
+        errors = [line for line in text if "[error]" in line or "[fatal]" in line]
+        return "\n".join(errors[:20] + ["..."] + text[-lines:])
 
     @staticmethod
     def _stop_process(process):
