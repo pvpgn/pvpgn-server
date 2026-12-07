@@ -18,6 +18,16 @@
 
 set(ODBC_FOUND FALSE)
 
+# With Visual C++ the ODBC headers and odbc32.lib come with the Windows SDK
+# and are always on the compiler's search paths.
+if(MSVC)
+  set(ODBC_INCLUDE_DIR "" CACHE PATH "Specify the directory containing sql.h.")
+  set(ODBC_LIBRARY "odbc32" CACHE STRING "Specify the ODBC driver manager library here.")
+  set(ODBC_LIBRARIES ${ODBC_LIBRARY})
+  set(ODBC_FOUND 1)
+  return()
+endif()
+
 find_path(ODBC_INCLUDE_DIR sql.h
   /usr/include
   /usr/include/odbc

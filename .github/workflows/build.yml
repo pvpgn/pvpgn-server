@@ -13,15 +13,30 @@ permissions:
 
 jobs:
   linux:
-    name: Linux (gcc, x64)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    # Two packages: one that keeps accounts in files and needs no database
+    # libraries, and one with every database backend, which needs the
+    # SQLite, MariaDB, PostgreSQL and ODBC client libraries at run time.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (gcc, x64)
+            suffix: ''
+            packages: ''
+            flags: ''
+          - name: Linux (gcc, x64, databases)
+            suffix: '-sql'
+            packages: libsqlite3-dev libmariadb-dev-compat libpq-dev unixodbc-dev
+            flags: -DWITH_SQLITE3=true -DWITH_MYSQL=true -DWITH_PGSQL=true -DWITH_ODBC=true
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake zlib1g-dev libcurl4-openssl-dev liblua5.1-0-dev
+          sudo apt-get install -y build-essential cmake zlib1g-dev libcurl4-openssl-dev liblua5.1-0-dev ${{ matrix.packages }}
 
       # CMAKE_POLICY_VERSION_MINIMUM is only needed while cmake_minimum_required
       # is below 3.5, which CMake 4 refuses. Harmless on CMake 3.x.
@@ -35,6 +50,7 @@ jobs:
           -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DCMAKE_INSTALL_PREFIX=/usr/local/pvpgn
           -DWITH_LUA=true
+          ${{ matrix.flags }}
 
       - name: Build
         run: cmake --build build -j"$(nproc)"
@@ -46,7 +62,7 @@ jobs:
         run: |
           DESTDIR="$PWD/stage" cmake --install build
           REF="$(echo "${GITHUB_REF_NAME}" | tr '/' '-')"
-          PKG="pvpgn-${REF}-${GITHUB_SHA::7}-linux-x64"
+          PKG="pvpgn-${REF}-${GITHUB_SHA::7}-linux-x64${{ matrix.suffix }}"
           echo "PKG=$PKG" >> "$GITHUB_ENV"
           tar -czf "$PKG.tar.gz" -C stage/usr/local pvpgn
 
@@ -56,6 +72,11 @@ jobs:
       - name: Protocol tests
         run: python3 src/test/protocol/run_all.py --install-root stage/usr/local/pvpgn
 
+      # Once more with the accounts in an SQLite database.
+      - name: Protocol tests (SQLite storage)
+        if: matrix.suffix == '-sql'
+        run: PVPGN_TEST_STORAGE=sqlite3 python3 src/test/protocol/run_all.py --install-root stage/usr/local/pvpgn
+
       # Only bnetd exits 0 on --version; d2cs exits nonzero after printing
       # its version and d2dbs prints nothing (upstream quirks), so those two
       # are only checked for being present and executable.
@@ -64,6 +85,7 @@ jobs:
           ./stage/usr/local/pvpgn/sbin/bnetd --version
           test -x ./stage/usr/local/pvpgn/sbin/d2cs
           test -x ./stage/usr/local/pvpgn/sbin/d2dbs
+          ldd ./stage/usr/local/pvpgn/sbin/bnetd
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -83,7 +105,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake zlib1g-dev libcurl4-openssl-dev liblua5.1-0-dev
+          sudo apt-get install -y build-essential cmake zlib1g-dev libcurl4-openssl-dev liblua5.1-0-dev libsqlite3-dev
 
       - name: Configure
         run: >
@@ -91,6 +113,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DWITH_LUA=true
+          -DWITH_SQLITE3=true
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer"
 
       - name: Build
@@ -107,6 +130,14 @@ jobs:
           DESTDIR="$PWD/stage" cmake --install build
           LSAN_OPTIONS="suppressions=$PWD/src/test/protocol/lsan.supp:print_suppressions=0" \
           PVPGN_FUZZ_ROUNDS=300 \
+            python3 src/test/protocol/run_all.py --install-root stage/usr/local
+
+      # Once more with the accounts kept in an SQLite database instead of
+      # files, which covers the SQL storage layer shared by every database.
+      - name: Protocol tests (SQLite storage)
+        run: |
+          LSAN_OPTIONS="suppressions=$PWD/src/test/protocol/lsan.supp:print_suppressions=0" \
+          PVPGN_FUZZ_ROUNDS=300 PVPGN_TEST_STORAGE=sqlite3 \
             python3 src/test/protocol/run_all.py --install-root stage/usr/local
 
   macos:
@@ -169,10 +200,47 @@ jobs:
           path: ${{ env.PKG }}.tar.gz
 
   windows:
-    name: Windows (MSVC, Win32)
+    name: ${{ matrix.name }}
     runs-on: windows-latest
+    # Two packages: one that keeps accounts in files, and one with every
+    # database backend and the client libraries it needs. ODBC comes with
+    # Windows; SQLite, MariaDB (for MySQL) and PostgreSQL come from vcpkg.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (MSVC, Win32)
+            suffix: ''
+            flags: ''
+          - name: Windows (MSVC, Win32, databases)
+            suffix: '-sql'
+            flags: >-
+              -DWITH_ODBC=true
+              -DWITH_SQLITE3=true
+              -DSQLITE3_INCLUDE_DIR=C:/vcpkg/installed/x86-windows/include
+              -DSQLITE3_LIBRARY=C:/vcpkg/installed/x86-windows/lib/sqlite3.lib
+              -DWITH_MYSQL=true
+              -DMYSQL_INCLUDE_DIR=C:/vcpkg/installed/x86-windows/include/mysql
+              -DMYSQL_LIBRARY=C:/vcpkg/installed/x86-windows/lib/libmariadb.lib
+              -DWITH_PGSQL=true
+              -DPGSQL_INCLUDE_DIR=C:/vcpkg/installed/x86-windows/include
+              -DPGSQL_LIBRARY=C:/vcpkg/installed/x86-windows/lib/libpq.lib
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache database libraries
+        if: matrix.suffix == '-sql'
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\vcpkg\archives
+          key: vcpkg-x86-windows-databases-1
+
+      - name: Install database libraries
+        if: matrix.suffix == '-sql'
+        shell: cmd
+        run: |
+          C:\vcpkg\vcpkg.exe install sqlite3:x86-windows libmariadb:x86-windows libpq:x86-windows || exit /b 1
+          dir /b C:\vcpkg\installed\x86-windows\lib C:\vcpkg\installed\x86-windows\bin
 
       # Win32 is the supported Windows target: the vendored libs in lib/
       # (curl, zlib, lua, d2gelib) are x86, and src/d2warden/HashGameSeed.asm
@@ -181,7 +249,7 @@ jobs:
       # into "3", which cmake_minimum_required then rejects.
       - name: Configure
         shell: cmd
-        run: cmake -S . -B build -A Win32 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DWITH_LUA=true
+        run: cmake -S . -B build -A Win32 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DWITH_LUA=true ${{ matrix.flags }}
 
       - name: Build
         shell: cmd
@@ -201,8 +269,12 @@ jobs:
           $bnetd = Get-ChildItem -Recurse stage\pvpgn -Filter bnetd.exe | Select-Object -First 1
           if (-not $bnetd) { Write-Error "bnetd.exe not found in install tree"; exit 1 }
           Copy-Item lib\curl\*.dll, lib\zlib\zlib1.dll, lib\lua\lua5.1.dll $bnetd.DirectoryName
+          if ('${{ matrix.suffix }}' -eq '-sql') {
+            # the database client libraries and what they depend on
+            Copy-Item C:\vcpkg\installed\x86-windows\bin\*.dll $bnetd.DirectoryName -Force
+          }
           $ref = $env:GITHUB_REF_NAME -replace '/', '-'
-          $pkg = "pvpgn-$ref-$($env:GITHUB_SHA.Substring(0,7))-windows-x86"
+          $pkg = "pvpgn-$ref-$($env:GITHUB_SHA.Substring(0,7))-windows-x86${{ matrix.suffix }}"
           "PKG=$pkg" | Out-File -Append $env:GITHUB_ENV
           7z a "$pkg.zip" ".\stage\pvpgn\*"
 
@@ -211,6 +283,14 @@ jobs:
       # realm servers d2cs and d2dbs with a simulated game server.
       - name: Protocol tests
         shell: cmd
+        run: python src\test\protocol\run_all.py --install-root stage\pvpgn
+
+      # Once more with the accounts in an SQLite database.
+      - name: Protocol tests (SQLite storage)
+        if: matrix.suffix == '-sql'
+        shell: cmd
+        env:
+          PVPGN_TEST_STORAGE: sqlite3
         run: python src\test\protocol\run_all.py --install-root stage\pvpgn
 
       - name: Smoke test
@@ -228,7 +308,7 @@ jobs:
           name: ${{ env.PKG }}
           path: ${{ env.PKG }}.zip
 
-  # On a version tag, gather the three platform packages into a DRAFT release.
+  # On a version tag, gather the platform packages into a DRAFT release.
   # A human reviews the draft (all assets present, notes) and publishes it.
   # Only runs if every platform built successfully.
   release:

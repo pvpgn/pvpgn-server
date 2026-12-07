@@ -10,6 +10,9 @@ endif(SQLITE3_FOUND)
 if(PGSQL_FOUND)
     add_definitions("-DWITH_SQL_PGSQL")
 endif(PGSQL_FOUND)
+if(ODBC_FOUND)
+    add_definitions("-DWITH_SQL_ODBC")
+endif(ODBC_FOUND)
 
 
 if(LUA_FOUND)

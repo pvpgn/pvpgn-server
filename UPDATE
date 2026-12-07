@@ -14,6 +14,11 @@ NOTE: If updating through several versions (example if updating from 1.7.1 to
 version in between and including the last one (ex. you have to go through 
 1.7.1 to 1.7.2 update info, then 1.7.2 to 1.7.3, and so on until 1.7.4 to 1.7.5)
 
+ Updating from 1.99.8.0.0 to 1.99.8.0.1
+========================================
+Nothing to change. If you update from an older version, follow the section
+below.
+
  Updating from 1.99.7.2.1 to 1.99.8.0.0
 ========================================
 Security, please read:

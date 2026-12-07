@@ -45,6 +45,11 @@ Every file also sends seeded random packets and checks that the servers
 survive; `PVPGN_FUZZ_ROUNDS` sets how many rounds. This is most useful
 against a sanitizer build.
 
+With `PVPGN_TEST_STORAGE=sqlite3` the test server keeps its accounts in an
+SQLite database instead of files. This needs servers built with
+`-DWITH_SQLITE3=true` and exercises the SQL storage layer that the MySQL,
+PostgreSQL and ODBC backends share.
+
 `pvpgn_harness.py`, `realm_harness.py` and `wol_harness.py` hold the server
 launcher and the clients.
 `protocol/lsan.supp` lists the known start-up leaks for LeakSanitizer runs.
