@@ -182,6 +182,11 @@ namespace pvpgn
 
 			attrgroup_unload(attrgroup);
 			if (attrgroup->storage) storage->free_info(attrgroup->storage);
+#ifdef WITH_SQL
+			for (std::vector<const char *>::iterator it = attrgroup->loadedtabs->begin(); it != attrgroup->loadedtabs->end(); ++it)
+				xfree((void*)(*it));
+			delete attrgroup->loadedtabs;
+#endif
 			xfree(attrgroup);
 
 			return 0;
