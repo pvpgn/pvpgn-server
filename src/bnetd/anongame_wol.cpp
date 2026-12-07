@@ -565,6 +565,9 @@ namespace pvpgn
 						if (anongame_wol_set_playersetting(player, tag, param) == -1)
 							WARN2("[** WOL **] got unknown tag {} param {}", tag, param);
 						temp = p;
+						/* that was the last tag; do not step past the end of the line */
+						if (*p == '\0')
+							break;
 					}
 				}
 				_send_msg(conn, "PRIVMSG", ":Working");

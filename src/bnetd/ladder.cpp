@@ -1251,7 +1251,8 @@ namespace pvpgn
 		const LadderReferencedObject*
 			LadderList::getReferencedObject(unsigned int rank_) const
 		{
-				if (rank_ > ladder.size())
+				/* ranks start at 1 */
+				if (rank_ == 0 || rank_ > ladder.size())
 					return 0;
 				else
 					return &ladder[rank_ - 1].getReferencedObject();

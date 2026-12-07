@@ -340,6 +340,11 @@ namespace pvpgn
 					/* Auto-create account */
 					t_account * tempacct;
 					t_hash pass_hash;
+					if (!conn_wol_get_apgar(conn)) {
+						/* no password was sent, so there is nothing to create the account with */
+						irc_send(conn, RPL_BAD_LOGIN, ":You have specified an invalid password for that nickname.");
+						return 0;
+					}
 					char * pass = xstrdup(conn_wol_get_apgar(conn)); /* FIXME: Do not use bnet passhash when we have wol passhash */
 					strtolower(pass);
 
@@ -1313,7 +1318,10 @@ namespace pvpgn
 						if ((user = connlist_find_connection_by_accountname(e[i]))) {
 							addr = addr_num_to_ip_str(conn_get_addr(user));
 						}
-						std::snprintf(_temp_a, sizeof(_temp_a), "%s %s ", e[i], addr);
+						std::snprintf(_temp_a, sizeof(_temp_a), "%s %s ", e[i], addr ? addr : "(null)");
+						/* stop when the reply is full; leave room for the colon, game id and time that follow */
+						if (std::strlen(temp) + std::strlen(_temp_a) + 40 > sizeof(temp))
+							break;
 						std::strcat(temp, _temp_a);
 					}
 					std::strcat(temp, ":");
@@ -1710,11 +1718,14 @@ namespace pvpgn
 								wins = account_get_ladder_wins(cl_account, cl_tag, id);
 								losses = account_get_ladder_losses(cl_account, cl_tag, id);
 								disconnects = account_get_ladder_disconnects(cl_account, cl_tag, id);
-								std::sprintf(temp, "%u  %s  %u  %u  %u  0  %u\r\n", rank, e[i], points, wins, losses, disconnects);
-								std::strcat(data, temp);
+								std::snprintf(temp, sizeof(temp), "%u  %s  %u  %u  %u  0  %u\r\n", rank, e[i], points, wins, losses, disconnects);
 							}
 							else
-								std::strcat(data, "NOTFOUND\r");
+								std::snprintf(temp, sizeof(temp), "NOTFOUND\r");
+							/* stop when the reply is full */
+							if (std::strlen(data) + std::strlen(temp) + 1 > sizeof(data))
+								break;
+							std::strcat(data, temp);
 						}
 					}
 					irc_unget_ladderelems(e);

@@ -709,6 +709,7 @@ namespace pvpgn
 			while (offset < packet_get_size(packet)) {
 				if (packet_get_size(packet) < offset + 4) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing tag)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				wgtag = (unsigned int)bn_int_nget(*((bn_int *)packet_get_data_const(packet, offset, 4)));
@@ -716,6 +717,7 @@ namespace pvpgn
 
 				if (packet_get_size(packet) < offset + 2) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing datatype)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				datatype = (unsigned int)bn_short_nget(*((bn_short *)packet_get_data_const(packet, offset, 2)));
@@ -723,6 +725,7 @@ namespace pvpgn
 
 				if (packet_get_size(packet) < offset + 2) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing datalen)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				datalen = (unsigned int)bn_short_nget(*((bn_short *)packet_get_data_const(packet, offset, 2)));
@@ -730,6 +733,7 @@ namespace pvpgn
 
 				if (packet_get_size(packet) < offset + 1) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing data)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				data = packet_get_data_const(packet, offset, 1);
@@ -769,14 +773,19 @@ namespace pvpgn
 
 			if (!(gameres_result->game)) {
 				ERROR0("game not found (game == NULL)");
+				gameres_result_destroy(gameres_result);
 				return -1;
 			}
 			if (!(gameres_result->myaccount)) {
 				ERROR0("have not account of sender");
+				if (gameres_result->results)
+					xfree((void *)gameres_result->results);
+				gameres_result_destroy(gameres_result);
 				return -1;
 			}
 			if (!(gameres_result->results)) {
 				ERROR0("have not results of game");
+				gameres_result_destroy(gameres_result);
 				return -1;
 			}
 

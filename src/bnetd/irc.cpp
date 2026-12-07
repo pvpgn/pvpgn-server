@@ -1776,7 +1776,7 @@ namespace pvpgn
 					t_channel* channel = conn_get_channel(conn);
 					if (channel)
 					{
-						channel_set_topic(channel, text);
+						channel_set_topic(channel, text ? text : "");
 					}
 					else
 					{
