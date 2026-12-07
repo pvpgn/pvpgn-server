@@ -528,7 +528,7 @@ namespace pvpgn
 
 			for (i = 0; i < d2ladder_maxtype; i++) {
 				d2ladder = d2ladderlist_find_type(i);
-				if (d2ladder) {
+				if (d2ladder && d2ladder->info) {
 					std::memset(d2ladder->info, 0, d2ladder->len * sizeof(*d2ladder->info));
 				}
 			}
@@ -782,7 +782,8 @@ namespace pvpgn
 
 		int d2ladder_checksum(unsigned char const * data, unsigned int len, unsigned int offset)
 		{
-			int		checksum;
+			/* unsigned, so that the doubling wraps around instead of overflowing */
+			unsigned int	checksum;
 			unsigned int	i;
 			unsigned int	ch;
 
@@ -791,10 +792,10 @@ namespace pvpgn
 			for (i = 0; i < len; i++) {
 				ch = data[i];
 				if (i >= offset && i < offset + sizeof(int)) ch = 0;
-				ch += (checksum < 0);
+				ch += (checksum >> 31);
 				checksum = 2 * checksum + ch;
 			}
-			return checksum;
+			return static_cast<int>(checksum);
 		}
 
 		int d2ladder_checksum_set(void)

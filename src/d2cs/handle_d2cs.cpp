@@ -182,9 +182,23 @@ static int on_client_createcharreq(t_connection * c, t_packet * packet)
 		INFO1("(*{}) charinfo directory do not exist, building it",account);
 		p_mkdir(path,S_IRWXU);
 	}
+	/* the client only offers to create a character while there is room, but
+	   the limit has to hold for a client that asks anyway */
+	unsigned int	existing = 0;
+	try {
+		Directory dir(path);
+		char const * entry;
+		while ((entry = dir.read())) {
+			if (d2charinfo_load(account, entry, &data) == 0) existing++;
+		}
+	} catch (const Directory::OpenError&) {
+	}
 	xfree(path);
 
-	if (d2char_create(account,charname,chclass,status)<0) {
+	if (!prefs_allow_newchar() || existing >= prefs_get_maxchar()) {
+		eventlog(eventlog_level_warn,__FUNCTION__,"account {} may not create another character (has {})",account,existing);
+		reply=D2CS_CLIENT_CREATECHARREPLY_FAILED;
+	} else if (d2char_create(account,charname,chclass,status)<0) {
 		eventlog(eventlog_level_warn,__FUNCTION__,"error create character {} for account {}",charname,account);
 		reply=D2CS_CLIENT_CREATECHARREPLY_ALREADY_EXIST;
 	} else if (d2charinfo_load(account,charname,&data)<0) {

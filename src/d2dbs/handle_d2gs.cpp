@@ -106,7 +106,10 @@ namespace pvpgn
 			switch (conn_get_state(c))
 			{
 			case conn_state_loggedin:
-				switch (d2gs_packet_table.at(packet_get_type(packet))(c, packet))
+			{
+				/* a packet type we have no handler for must not bring the server down */
+				const auto handler = d2gs_packet_table.find(packet_get_type(packet));
+				switch (handler == d2gs_packet_table.end() ? 1 : handler->second(c, packet))
 				{
 				case 1:
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] unknown (logged in) d2gs packet type 0x{:04x}, len {}", c->sd, packet_get_type(packet), packet_get_size(packet));
@@ -116,6 +119,7 @@ namespace pvpgn
 					break;
 				};
 				break;
+			}
 
 			default:
 				eventlog(eventlog_level_error, __FUNCTION__, "[{}] invalid login state {}", c->sd, static_cast<std::underlying_type<t_conn_state>::type>(conn_get_state(c)));
@@ -124,6 +128,15 @@ namespace pvpgn
 			return 1;
 		}
 
+
+		/* Account and character names become file and directory names below the
+		   save directories, so they must not be able to point anywhere else. */
+		static bool dbs_name_is_safe(const char* name)
+		{
+			if (name[0] == '\0' || name[0] == '.')
+				return false;
+			return std::strpbrk(name, "/\\:") == nullptr;
+		}
 
 		static unsigned int dbs_packet_savedata_charsave(t_d2dbs_connection* c, const char* account_name, const char* char_name, const char* data, unsigned int datalen)
 		{
@@ -475,6 +488,12 @@ namespace pvpgn
 				return -1;
 			}
 
+			if (!dbs_name_is_safe(account_name) || !dbs_name_is_safe(char_name))
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad SAVEDATAREQUEST (account or char name is not usable as a file name)", c->sd);
+				return -1;
+			}
+
 			const void* const data = packet_get_data_const(packet, sizeof(t_d2gs_d2dbs_save_data_request) + std::strlen(account_name) + 1 + std::strlen(char_name) + 1 + std::strlen(realm_name) + 1, datalen);
 			if (!data)
 			{
@@ -583,6 +602,12 @@ namespace pvpgn
 			if (!realm_name)
 			{
 				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad GETDATAREQUEST (missing or too long realm name)", c->sd);
+				return -1;
+			}
+
+			if (!dbs_name_is_safe(account_name) || !dbs_name_is_safe(char_name))
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad GETDATAREQUEST (account or char name is not usable as a file name)", c->sd);
 				return -1;
 			}
 
@@ -803,21 +828,21 @@ namespace pvpgn
 			const char* const account_name = packet_get_str_const(packet, sizeof(t_d2gs_d2dbs_char_lock), MAX_USERNAME_LEN);
 			if (!account_name)
 			{
-				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad GETDATAREQUEST (missing or too long account name)", c->sd);
+				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad CHARLOCK (missing or too long account name)", c->sd);
 				return -1;
 			}
 
 			const char* const char_name = packet_get_str_const(packet, sizeof(t_d2gs_d2dbs_char_lock) + std::strlen(account_name) + 1, MAX_CHARNAME_LEN);
 			if (!char_name)
 			{
-				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad GETDATAREQUEST (missing or too long char name)", c->sd);
+				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad CHARLOCK (missing or too long char name)", c->sd);
 				return -1;
 			}
 
 			const char* const realm_name = packet_get_str_const(packet, sizeof(t_d2gs_d2dbs_char_lock) + std::strlen(account_name) + 1 + std::strlen(char_name) + 1, MAX_REALMNAME_LEN);
 			if (!realm_name)
 			{
-				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad GETDATAREQUEST (missing or too long realm name)", c->sd);
+				eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad CHARLOCK (missing or too long realm name)", c->sd);
 				return -1;
 			}
 
