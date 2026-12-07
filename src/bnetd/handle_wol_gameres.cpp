@@ -21,7 +21,9 @@
 
 #include <cinttypes>
 #include <cstring>
+#include <ctime>
 
+#include "compat/localtime_s.h"
 #include "common/wol_gameres_protocol.h"
 #include "common/packet.h"
 #include "common/eventlog.h"
@@ -707,6 +709,7 @@ namespace pvpgn
 			while (offset < packet_get_size(packet)) {
 				if (packet_get_size(packet) < offset + 4) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing tag)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				wgtag = (unsigned int)bn_int_nget(*((bn_int *)packet_get_data_const(packet, offset, 4)));
@@ -714,6 +717,7 @@ namespace pvpgn
 
 				if (packet_get_size(packet) < offset + 2) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing datatype)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				datatype = (unsigned int)bn_short_nget(*((bn_short *)packet_get_data_const(packet, offset, 2)));
@@ -721,6 +725,7 @@ namespace pvpgn
 
 				if (packet_get_size(packet) < offset + 2) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing datalen)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				datalen = (unsigned int)bn_short_nget(*((bn_short *)packet_get_data_const(packet, offset, 2)));
@@ -728,6 +733,7 @@ namespace pvpgn
 
 				if (packet_get_size(packet) < offset + 1) {
 					eventlog(eventlog_level_error, __FUNCTION__, "[{}] got bad WOL Gameres packet (missing data)", conn_get_socket(c));
+					gameres_result_destroy(gameres_result);
 					return -1;
 				}
 				data = packet_get_data_const(packet, offset, 1);
@@ -767,14 +773,19 @@ namespace pvpgn
 
 			if (!(gameres_result->game)) {
 				ERROR0("game not found (game == NULL)");
+				gameres_result_destroy(gameres_result);
 				return -1;
 			}
 			if (!(gameres_result->myaccount)) {
 				ERROR0("have not account of sender");
+				if (gameres_result->results)
+					xfree((void *)gameres_result->results);
+				gameres_result_destroy(gameres_result);
 				return -1;
 			}
 			if (!(gameres_result->results)) {
 				ERROR0("have not results of game");
+				gameres_result_destroy(gameres_result);
 				return -1;
 			}
 
@@ -1262,17 +1273,26 @@ namespace pvpgn
 
 		static int _client_time(t_wol_gameres_result * game_result, wol_gameres_type type, int size, void const * data)
 		{
-			/* PELISH: Time when was game started. This time is WOL STARTG packet time +-2 sec */
-			std::time_t time;
-
 			switch (type) {
 			case wol_gameres_type_string:
 				DEBUG1("Game was start at {} ", (char *)data);
 				break;
 			case wol_gameres_type_time:
-				time = (std::time_t) bn_int_nget(*((bn_int *)data));
-				DEBUG1("Game was start at {} ", ctime(&time));
+			{
+				// PELISH: Time when was game started. This time is WOL STARTG packet time +-2 sec
+				std::time_t time = (std::time_t)bn_int_nget(*((bn_int*)data));
+				struct std::tm calendartime = {};
+				char buffer[256] = {};
+				if (pvpgn::localtime_s(&time, &calendartime) != nullptr && std::strftime(buffer, sizeof(buffer), "%c", &calendartime))
+				{
+					DEBUG1("Game was start at {} ", buffer);
+				}
+				else
+				{
+					DEBUG0("Game was start at ? ");
+				}
 				break;
+			}
 			default:
 				WARN1("got unknown gameres type {} for TIME", static_cast<int>(type));
 				break;
@@ -1300,7 +1320,7 @@ namespace pvpgn
 		{
 			switch (type) {
 			case wol_gameres_type_string:
-				DEBUG1("Procesor {}", (char *)data);
+				DEBUG1("Processor {}", (char *)data);
 				break;
 			default:
 				WARN1("got unknown gameres type {} for PROC", static_cast<int>(type));

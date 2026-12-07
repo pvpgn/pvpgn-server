@@ -176,8 +176,8 @@ namespace pvpgn
 			return -1;
 		}
 
-		(*dst)[0] = (unsigned char)tag[3];
-		(*dst)[1] = (unsigned char)tag[2];
+		(*dst)[0] = (unsigned char)tag[1];
+		(*dst)[1] = (unsigned char)tag[0];
 		return 0;
 	}
 

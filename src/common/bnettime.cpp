@@ -20,12 +20,15 @@
 #include "common/setup_before.h"
 #include "common/bnettime.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cerrno>
 #include <ctime>
 
 #include "compat/gettimeofday.h"
+#include "compat/gmtime_s.h"
+#include "compat/localtime_s.h"
 #include "common/eventlog.h"
 #include "common/bn_type.h"
 #include "common/setup_after.h"
@@ -91,8 +94,19 @@ namespace pvpgn
 	{
 		t_bnettime temp;
 
-		temp.u = (unsigned int)(secs*UPPER_PER_SEC);
-		temp.l = (unsigned int)(secs*LOWER_PER_SEC);
+		/* Convert to a 64 bit tick count first and split that. Casting the
+		 * tick count straight to a 32 bit integer is undefined when it does
+		 * not fit, and on ARM it saturates instead of wrapping. */
+		if (!(secs > 0.))
+		{
+			temp.u = 0;
+			temp.l = 0;
+			return temp;
+		}
+
+		const std::uint64_t ticks = (std::uint64_t)(secs*LOWER_PER_SEC);
+		temp.u = (unsigned int)(ticks >> 32);
+		temp.l = (unsigned int)(ticks & 0xffffffffU);
 
 		return temp;
 	}
@@ -189,22 +203,29 @@ namespace pvpgn
 
 	extern int local_tzbias(void) /* in minutes */
 	{
-		std::time_t      now;
-		std::time_t      test;
-		std::time_t      testloc;
-		struct std::tm * temp;
+		std::time_t now = std::time(nullptr);
+		struct std::tm temp = {};
+		if (pvpgn::gmtime_s(&now, &temp) == nullptr)
+		{
+			return 0;
+		}
 
-		now = std::time(NULL);
+		std::time_t test = (std::time_t)(-1);
+		if ((test = std::mktime(&temp)) == (std::time_t)(-1))
+		{
+			return 0;
+		}
 
-		if (!(temp = std::gmtime(&now)))
+		if (pvpgn::localtime_s(&now, &temp) == nullptr)
+		{
 			return 0;
-		if ((test = std::mktime(temp)) == (std::time_t)(-1))
-			return 0;
+		}
 
-		if (!(temp = std::localtime(&now)))
+		std::time_t testloc = (std::time_t)(-1);
+		if ((testloc = std::mktime(&temp)) == (std::time_t)(-1))
+		{
 			return 0;
-		if ((testloc = std::mktime(temp)) == (std::time_t)(-1))
-			return 0;
+		}
 
 		if (testloc > test) /* std::time_t is probably unsigned... */
 			return -(int)(testloc - test) / 60;

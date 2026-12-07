@@ -14,6 +14,55 @@ NOTE: If updating through several versions (example if updating from 1.7.1 to
 version in between and including the last one (ex. you have to go through 
 1.7.1 to 1.7.2 update info, then 1.7.2 to 1.7.3, and so on until 1.7.4 to 1.7.5)
 
+ Updating from 1.99.7.2.1 to 1.99.8.0.0
+========================================
+Security, please read:
+- Accounts created by a Warcraft III client were stored with a legacy
+    password hash that was not derived from their password (in most cases
+    the hash of an empty password). Anyone could log into such an account
+    from Starcraft, Diablo or Warcraft II, or by answering the Warcraft III
+    login challenge with that hash. All earlier versions are affected.
+    This version refuses those logins and replaces the stored hash the first
+    time it is read. Nothing needs to be done to the account files or tables,
+    but upgrade as soon as you can, and if you run web pages or tools that
+    check "passhash1" themselves, note that they accept an empty password
+    for these accounts until the server has repaired them.
+    One rare case cannot be detected: for about one account in sixteen the
+    hash was computed from the first few bytes of the verifier instead, and
+    if the owner later changed the password from a Warcraft III client those
+    bytes are gone. If in doubt, reset the passwords of such accounts.
+
+Behaviour changes to check before you upgrade:
+- all *.conf files read as "name = value" : a line written without spaces
+    around the equals sign ("name=value") used to be rejected with a
+    "missing =" error in the log, and the default value was used. Such lines
+    now take effect. Search your logs or config files for them.
+- conf/address_translation.conf and other network lists : a network written
+    with host bits set, such as 10.1.2.3/255.255.255.0, used to match no
+    address at all. It is now read as 10.1.2.0/255.255.255.0, so a rule that
+    did nothing before can start to apply.
+- conf/bnetd.conf : the shipped default for "track" changed from 0 to 60, so
+    a server installed with the new default file reports itself to the
+    tracking servers in "trackaddrs". Set "track = 0" to keep it private.
+
+Configuration files changed:
+- conf/bnetd.conf : "topicfile" now points to topics.json (see below)
+- conf/bnetd.conf : added "email_verification_file", "verify_account_email",
+    "verify_account_email_expiration", "verify_account_email_from_address",
+    "verify_account_email_from_name" and the "smtp_*" options for the new
+    optional account email verification (off by default)
+- conf/d2cs.conf : a client can ask for a specific game server from
+    "gameservlist" by naming it "GS1", "GS2", ... in the game description
+- conf/command_groups.conf : added entry for the new "/email" command
+- conf/sql_DB_layout.conf : added the "acct_email_verified" column and the
+    "emailverification" table; update this file if your accounts are on SQL
+- conf/versioncheck.json : new and updated client version entries
+
+Configuration files added:
+- conf/topics.json : channel topics, replaces conf/topics.conf
+- conf/email_verification.conf : text of the verification email
+- conf/cacert.pem : certificate authorities used when sending email
+
  Updating from 1.99.0-CVS
 =========================
 Configuration files changed:
@@ -50,7 +99,7 @@ Configuration files changed:
     file too if you have your accounts on SQL
 - conf/bnetd.conf : added Westwood Online (WOL) configuration options; woladdr
     to specify the address to listen for WOL clients, woltimezone for the 
-    server timezone to send to clients, wollong for the server longitute, 
+    server timezone to send to clients, wollong for the server longitude, 
     wollat for the server latitude
 - conf/bnetd.conf : changed "servaddrs" directive to not be totally commented 
     and be as ":" by default in bnetd.conf (if "servaddrs" is commented this 
@@ -99,7 +148,7 @@ Configuration files changed:
 ==============================
 
 Because of the many changes in 1.7.0 we recommend to use a clean install 
-and update the configuration files as necesarry. Things to note:
+and update the configuration files as necessary. Things to note:
 1. you now need GNU make to build PvPGN on POSIX systems (on Linux this is 
 just "make" but on *BSD is "gmake")
 2. d2trans,gametrans,w3trans have been unified under address_translation.conf 

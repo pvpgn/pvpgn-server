@@ -20,12 +20,17 @@
 #include "account_wrap.h"
 
 #include <cstring>
+#include <cctype>
 #include <memory>
+#include <random>
 #include <string>
+
+#include <fmt/format.h>
 
 #include "compat/strcasecmp.h"
 
 #include "common/bnet_protocol.h"
+#include "common/bnethash.h"
 #include "common/bnettime.h"
 #include "common/eventlog.h"
 #include "common/list.h"
@@ -201,9 +206,72 @@ namespace pvpgn
 		/****************************************************************/
 
 
+		/* A password hash that no password matches, for accounts that can only
+		   log in with a Warcraft III verifier. It has the normal format, so
+		   everything that reads passhash1 keeps working. */
+		extern std::string account_unusable_pass()
+		{
+			static const char digits[] = "0123456789abcdef";
+			std::random_device source;
+			std::string result;
+
+			for (int i = 0; i < 5; i++)
+			{
+				std::uint32_t word = source();
+				for (int j = 0; j < 8; j++, word >>= 4)
+					result += digits[word & 0xf];
+			}
+			return result;
+		}
+
+		/* Accounts created by a Warcraft III client used to get a passhash1
+		   that was not derived from their password: the hash of an empty
+		   string or, when the verifier happened to contain a NUL early on, of
+		   the first bytes of the verifier. Tell whether this is such a hash. */
+		static bool account_pass_is_w3_leftover(t_account * account, char const * pass)
+		{
+			char const * const stored = account_get_strattr(account, "BNET\\acct\\verifier");
+			if (!stored || std::strlen(stored) < 32 * 3)
+				return false;
+
+			t_hash current;
+			if (hash_set_str(&current, pass) < 0)
+				return false;
+
+			t_hash leftover;
+			bnet_hash(&leftover, 0, "");
+			if (hash_eq(current, leftover) == 1)
+				return true;
+
+			char const * const verifier = account_get_verifier(account);
+			if (!verifier)
+				return false;
+
+			char prefix[17] = {};
+			unsigned int length = 0;
+			while (length <= 16 && verifier[length] != '\0')
+				length++;
+			if (length > 16)
+				length = 0;
+			for (unsigned int i = 0; i < length; i++)
+				prefix[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(verifier[i])));
+			xfree((void *)verifier);
+
+			bnet_hash(&leftover, length, prefix);
+			return hash_eq(current, leftover) == 1;
+		}
+
 		extern char const * account_get_pass(t_account * account)
 		{
-			return account_get_strattr(account, "BNET\\acct\\passhash1");
+			char const * pass = account_get_strattr(account, "BNET\\acct\\passhash1");
+
+			if (pass && account_pass_is_w3_leftover(account, pass))
+			{
+				eventlog(eventlog_level_info, __FUNCTION__, "replacing the legacy password hash of \"{}\", which was not derived from its password", account_get_name(account));
+				account_set_pass(account, account_unusable_pass().c_str());
+				pass = account_get_strattr(account, "BNET\\acct\\passhash1");
+			}
+			return pass;
 		}
 
 		extern int account_set_pass(t_account * account, char const * passhash1)
@@ -2398,7 +2466,7 @@ namespace pvpgn
 		}
 
 
-		/* value = icons delimeted by space */
+		/* value = icons delimited by space */
 		extern int account_set_user_iconstash(t_account * account, t_clienttag clienttag, char const * value)
 		{
 			std::string key("Record\\" + tag_uint_to_str2(clienttag) + "\\iconstash");
@@ -2465,7 +2533,7 @@ namespace pvpgn
 		// Orcs - Peon, Grunt, Tauren, Far Seer, Thrall, Nothing
 		// Undead - Acolyle, Ghoul, Abomination, Lich, Tichondrius, Nothing
 		// Night Elves - Wisp, Archer, Druid of the Claw, Priestess of the Moon, Furion Stormrage, Nothing
-		// Demons - Nothing, ???(wich unit is nfgn), Infernal, Doom Guard, Pit Lord/Manaroth, Archimonde
+		// Demons - Nothing, ???(which unit is nfgn), Infernal, Doom Guard, Pit Lord/Manaroth, Archimonde
 		// ADDED TFT ICON BY DJP 07/16/2003
 		static const char * profile_code[12][6] = {
 			{ NULL, "ngrd", "nadr", "nrdr", "nbwm", NULL },
@@ -2639,6 +2707,78 @@ namespace pvpgn
 			}
 
 			return account_set_strattr(account, "BNET\\acct\\email", email.c_str());
+		}
+
+		extern int account_get_email_verified(t_account* account)
+		{
+			if (account == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL account");
+				return -1;
+			}
+
+			return account_get_boolattr(account, "BNET\\acct\\email\\verified");
+		}
+
+		extern int account_set_email_verified(t_account* account, bool is_verified)
+		{
+			if (account == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL account");
+				return -1;
+			}
+
+			return account_set_boolattr(account, "BNET\\acct\\email\\verified", is_verified ? 1 : 0);
+		}
+
+		extern char const * account_get_emailverification_code(t_account* account)
+		{
+			if (account == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL account");
+				return nullptr;
+			}
+
+			return account_get_strattr(account, "emailverification\\code");
+		}
+
+		extern int account_set_emailverification_code(t_account* account, char const * verification_code)
+		{
+			if (account == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL account");
+				return -1;
+			}
+
+			if (verification_code == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL verification_code");
+				return -1;
+			}
+
+			return account_set_strattr(account, "emailverification\\code", verification_code);
+		}
+
+		extern unsigned int account_get_emailverification_expiration(t_account* account)
+		{
+			if (account == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL account");
+				return 0;
+			}
+
+			return account_get_numattr(account, "emailverification\\expiration");
+		}
+
+		extern int account_set_emailverification_expiration(t_account* account, unsigned int expiration_date)
+		{
+			if (account == nullptr)
+			{
+				eventlog(eventlog_level_error, __FUNCTION__, "got NULL account");
+				return -1;
+			}
+
+			return account_set_numattr(account, "emailverification\\expiration", expiration_date);
 		}
 
 		extern int account_set_userlang(t_account * account, const char * lang)

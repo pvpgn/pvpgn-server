@@ -212,13 +212,23 @@ namespace pvpgn
 			cp = str_skip_space(buff);
 			if (!*cp) continue;
 
+			/* the directive name ends at whitespace or at the '=' itself, so
+			 * "name = value", "name=value" and "name= value" are all accepted */
 			directive = cp;
-			cp = str_skip_word(cp + 1);
-			if (*cp) *(cp++) = '\0';
-
-			cp = str_skip_space(cp);
-			if (*cp != '=') {
-				eventlog(eventlog_level_error, __FUNCTION__, "missing = on line {}", lineno);
+			while (*cp && *cp != ' ' && *cp != '\t' && *cp != '=') cp++;
+			if (*cp == '=') {
+				*cp = '\0';
+			}
+			else {
+				if (*cp) *(cp++) = '\0';
+				cp = str_skip_space(cp);
+				if (*cp != '=') {
+					eventlog(eventlog_level_error, __FUNCTION__, "missing = on line {}", lineno);
+					continue;
+				}
+			}
+			if (!*directive) {
+				eventlog(eventlog_level_error, __FUNCTION__, "missing directive name on line {}", lineno);
 				continue;
 			}
 

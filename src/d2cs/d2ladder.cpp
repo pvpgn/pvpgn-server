@@ -136,7 +136,7 @@ namespace pvpgn
 
 		static int d2ladder_create(unsigned int type, unsigned int len)
 		{
-			if (type > max_ladder_type) {
+			if (type >= max_ladder_type) {
 				eventlog(eventlog_level_error, __FUNCTION__, "ladder type {} exceed max ladder type {}", type, max_ladder_type);
 				return -1;
 			}
@@ -158,7 +158,7 @@ namespace pvpgn
 				eventlog(eventlog_level_error, __FUNCTION__, "got NULL info");
 				return -1;
 			}
-			if (type > max_ladder_type) {
+			if (type >= max_ladder_type) {
 				eventlog(eventlog_level_error, __FUNCTION__, "ladder type {} exceed max ladder type {}", type, max_ladder_type);
 				return -1;
 			}
@@ -221,6 +221,8 @@ namespace pvpgn
 			t_d2ladder	* ladder;
 
 			if (!ladder_data) return -1;
+			/* the type comes straight from the client */
+			if (type >= max_ladder_type) return -1;
 			ladder = ladder_data + type;
 			if (!ladder->curr_len || !ladder->info) {
 				eventlog(eventlog_level_warn, __FUNCTION__, "ladder type {} not found", type);
@@ -247,6 +249,8 @@ namespace pvpgn
 			t_d2ladder	* ladder;
 
 			if (!ladder_data) return -1;
+			/* the type comes straight from the client */
+			if (type >= max_ladder_type) return -1;
 			ladder = ladder_data + type;
 			if (!ladder->curr_len || !ladder->info) {
 				eventlog(eventlog_level_warn, __FUNCTION__, "ladder type {} not found", type);

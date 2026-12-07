@@ -1,0 +1,28 @@
+# Store text with LF in the repository; let each checkout use its native line endings.
+* text=auto
+
+# Scripts that must keep a specific line ending in the working tree.
+*.sh  text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# These two files are committed with CRLF; leave their content untouched.
+conf/i18n/newaccount.txt      -text
+conf/i18n/esES/newaccount.txt -text
+
+# Binary game/data files and other binaries.
+*.mpq  binary
+*.bni  binary
+*.smk  binary
+*.mng  binary
+*.mod  binary
+*.save binary
+*.dll  binary
+*.lib  binary
+*.exe  binary
+*.png  binary
+*.gif  binary
+*.ico  binary
+*.eot  binary
+*.ttf  binary
+*.woff binary

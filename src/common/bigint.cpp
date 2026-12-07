@@ -60,19 +60,10 @@ namespace pvpgn
 
 	BigInt::BigInt(std::uint32_t input)
 	{
-#ifndef HAVE_UINT64_T
-		int i;
-#endif
-		segment_count = sizeof(std::uint32_t) / sizeof(bigint_base);
+		/* bigint_base is 32 bits wide, so the value fits in one segment */
+		segment_count = 1;
 		segment = (bigint_base*)xmalloc(segment_count * sizeof(bigint_base));
-#ifdef HAVE_UINT64_T
 		segment[0] = input;
-#else
-		for (i = 0; i < segment_count; i++){
-			segment[i] = input & bigint_base_mask;
-			input >>= bigint_base_bitcount;
-		}
-#endif
 	}
 
 	BigInt::BigInt(std::uint64_t input)

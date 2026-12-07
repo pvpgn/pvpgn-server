@@ -526,6 +526,16 @@ namespace pvpgn
 	}
 
 
+	/* value of one hexadecimal digit, upper or lower case */
+	static int hex_digit_value(char c)
+	{
+		if (c >= 'a')
+			return c - 'a' + 10;
+		if (c > '9')
+			return c - 'A' + 10;
+		return c - '0';
+	}
+
 	extern int hex_to_str(char const * source, char * data, int datalen)
 	{
 		/*
@@ -543,12 +553,12 @@ namespace pvpgn
 			/* std::fprintf(stderr, "hex_to_str %d | '%02x'", i, byte); */
 
 			c = source[i * 3 + 0];
-			byte += 16 * (c > '9' ? (c - 'A' + 10) : (c - '0'));
+			byte += 16 * hex_digit_value(c);
 
 			/* std::fprintf(stderr, " | '%c' '%02x'", c, byte); */
 
 			c = source[i * 3 + 1];
-			byte += 1 * (c > '9' ? (c - 'A' + 10) : (c - '0'));
+			byte += 1 * hex_digit_value(c);
 
 			/* std::fprintf(stderr, " | '%c' '%02x'", c, byte); */
 

@@ -1,5 +1,60 @@
 PvPGN Version History:
 
+ Changelog for 1.99.8.0.0 (since 1.99.7.2.1)
+=============================================
+ -- See the UPDATE file for what to check in your configuration.
+
+[SECURITY]
+  -- fixed: an account created by a Warcraft III client could be logged into
+     without its password. Affects all earlier versions; see UPDATE
+  -- fixed: any logged in client could freeze the whole server with a single
+     ladder request
+  -- fixed: read past the end of the packet in the extra work reply handler
+  -- fixed, Westwood Online: a client could crash the server without logging
+     in (USER without a password), or once logged in with TOPIC without text,
+     with long STARTG or LISTSEARCH lists (stack overflow), with a message to
+     the matchbot or a ladder search from rank 0 (out of bounds reads)
+  -- fixed, d2cs: any Diablo II client could read past the ladder table with
+     a ladder request for an unknown ladder type
+  -- fixed, d2cs: the limit on characters per account was only enforced by
+     the game client
+  -- fixed, d2dbs: an unknown packet type from a game server stopped the
+     server; account and character names from a game server were used as
+     file names without a check
+  -- fixed: use after free in the anongame queue, dangling pointers in the
+     /connections and /gameinfo commands, double free in d2dbs
+
+[NEW]
+  -- optional account email verification, with mail sent over SMTP, and the
+     /email command
+  -- channel topics are stored in topics.json
+  -- d2cs: a client can pick a game server by naming it in the game description
+  -- several valid checksums per client version in versioncheck.json
+  -- MySQL 8 support
+  -- Diablo II game server (d2gs) sources for 1.13c are included and built on
+     Windows; this target is beta
+  -- Docker and docker-compose files
+
+[FIXES]
+  -- wrong timestamps on ARM (for example Apple silicon and Raspberry Pi)
+  -- Warcraft III accounts created with a plain text password of certain
+     lengths got a wrong verifier
+  -- Command & Conquer: Renegade crash during login and server listing
+  -- Warcraft II game speed is read from the game description
+  -- crash on repeated /rehash, crash on channels without a short name
+  -- memory leak in the /find command
+  -- memory leak for every Westwood Online game result that could not be used
+  -- configuration lines without spaces around the equals sign are accepted
+  -- network masks with host bits set match the network they describe
+
+[BUILD AND TESTS]
+  -- packages for Linux, macOS and Windows are built for every change
+  -- unit tests for the common library and protocol tests that drive running
+     servers (Battle.net, Warcraft III and Westwood Online logins, telnet,
+     IRC, and a Diablo II realm with a simulated game server), also run with
+     address and undefined behaviour sanitizers
+  -- Windows packages can be installed to any folder
+
  Changelog for SVN TRUNK (since 1.8.5)
 =========================================
  -- The list of changes mentioned in here is most probably incomplete.
@@ -47,7 +102,7 @@ PvPGN Version History:
   -- fixed bug when clanmember can promote/demote any
      member of his clan by sending proper rankupdate packet
   -- fixed bug when a hosting bot was able to create a 
-     custom game which caused clients to disconect
+     custom game which caused clients to disconnect
 
 [MISC]
   -- updated IX86 autoupdate according to STAR/SEXP 1.16.1
@@ -84,7 +139,7 @@ PvPGN Version History:
 [VCHECK]
   -- added WAR3/W3XP IX86 1.21b vcheck entries
   -- added STAR/SEXP IX86 1.51.2 vcheck entries
-  -- rewrited all STAR/SEXP/W2BN/DRTL IX86 vcheck entries
+  -- rewrote all STAR/SEXP/W2BN/DRTL IX86 vcheck entries
      to match new ver-ix86-1.mpq file (this fixes connecting
      problems on Windows Vista systems)
 
@@ -183,7 +238,7 @@ PvPGN Version History:
   -- fixed "clan membership lost after invitation" bug.
 
 [IRC]
-  -- fixed PING problem occouring after about 25 days uptime
+  -- fixed PING problem occurring after about 25 days uptime
   
 [VERSIONCHECK]
   -- added SC/BW 1.13e entries (XMAC & PMAC)
@@ -225,7 +280,7 @@ PvPGN Version History:
   -- usage of the new conf API
 
 [SQL]
-  -- fixed a bug where case sensitive string lookup SQL backends whould not 
+  -- fixed a bug where case sensitive string lookup SQL backends would not 
   see old accounts when searched with different case; this is a major problem 
   and if you are running any non-MySQL SQL backend you MUST upgrade; make sure 
   you read UPDATE too as it contains very important information for this bugfix
@@ -343,7 +398,7 @@ PvPGN Version History:
   -- fixed possible overflow with malformed gamereport packets
 
 [D2DV/D2XP]
-  -- added workarround for D2 classic client side bug 
+  -- added workaround for D2 classic client side bug 
      (open bnet games being listed as closed bnet games)
 
 [MISC]
@@ -358,7 +413,7 @@ PvPGN Version History:
 
 [D2CS]
   -- The backup copy of the charsave file and charinfo file are now deleted
-  when client deletes one of thier charactars
+  when client deletes one of their charactars
 
 [MISC]
   -- fixed problem with language specific channels
@@ -424,7 +479,7 @@ PvPGN Version History:
   for finding a game of a specific difficulty.
 
 [WAR3]: 
-  -- droped <1.13 support, added 1.15 support (CG,PG,AT, clan profile view)
+  -- dropped <1.13 support, added 1.15 support (CG,PG,AT, clan profile view)
   -- added code to detect the right w3routeip if is set to 0.0.0.0
   -- redone major parts of the AT code (old AT teams will be lost)
 
@@ -453,13 +508,13 @@ PvPGN Version History:
   -- added scripts/pvpgn_hash.inc.php so everyone who needs has a php-
      implementation of the commonly used passhash algorithm
   -- fixed problem with topaz-chat (and maybe other clients, too)
-     not propperly displaying tmpOP on initial channel join
+     not properly displaying tmpOP on initial channel join
   -- adjusted friends/watch game/server join/leave message to be more like b.net
      (changed message type from info to whisper)
   -- fixed channel behaviour to now really allow a common channel for all clients
      (different shortname, same special name)
   -- changed all 4 bytes tags (clienttags, archtags, etc) to use internally 
-     integers for comparations instead of strings
+     integers for comparisons instead of strings
   -- changed almost every place where sending username to send the logged in 
   username (if differs in case) than the account username (this fixes some bugs 
   like modifying some account data when logged in with different case and also 

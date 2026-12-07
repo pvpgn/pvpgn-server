@@ -296,6 +296,15 @@ namespace pvpgn
 			size -= inc;
 		}
 
+		/* An empty message, or one that exactly fills its last block, still
+		 * needs a final block holding the padding bit and the length. */
+		if (orgSize % 64 == 0)
+		{
+			hash_set_16(tmp, data, 0, do_sha1_hash);
+			hash_set_length(tmp, orgSize);
+			do_hash(hashout, tmp, do_sha1_hash);
+		}
+
 		return 0;
 	}
 
