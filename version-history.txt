@@ -1,5 +1,22 @@
 PvPGN Version History:
 
+ Changelog for 1.99.8.0.1 (since 1.99.8.0.0)
+=============================================
+ -- Nothing to change in your configuration.
+
+[FIXES]
+  -- fixed: with SQL storage a little memory was lost every time an account
+     was unloaded
+  -- fixed, ODBC: the WITH_ODBC build option did not include the ODBC
+     backend; the backend did not compile on 64-bit systems and lost memory
+     for every row it read
+
+[BUILD AND TESTS]
+  -- packages with database support: a second Linux and a second Windows
+     package are built with the SQLite, MySQL, PostgreSQL and ODBC backends
+  -- the protocol tests also run with the accounts in an SQLite database
+  -- WITH_ODBC can be configured with Visual C++
+
  Changelog for 1.99.8.0.0 (since 1.99.7.2.1)
 =============================================
  -- See the UPDATE file for what to check in your configuration.
