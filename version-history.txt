@@ -10,6 +10,17 @@ PvPGN Version History:
   -- fixed: any logged in client could freeze the whole server with a single
      ladder request
   -- fixed: read past the end of the packet in the extra work reply handler
+  -- fixed, Westwood Online: a client could crash the server without logging
+     in (USER without a password), or once logged in with TOPIC without text,
+     with long STARTG or LISTSEARCH lists (stack overflow), with a message to
+     the matchbot or a ladder search from rank 0 (out of bounds reads)
+  -- fixed, d2cs: any Diablo II client could read past the ladder table with
+     a ladder request for an unknown ladder type
+  -- fixed, d2cs: the limit on characters per account was only enforced by
+     the game client
+  -- fixed, d2dbs: an unknown packet type from a game server stopped the
+     server; account and character names from a game server were used as
+     file names without a check
   -- fixed: use after free in the anongame queue, dangling pointers in the
      /connections and /gameinfo commands, double free in d2dbs
 
@@ -32,13 +43,16 @@ PvPGN Version History:
   -- Warcraft II game speed is read from the game description
   -- crash on repeated /rehash, crash on channels without a short name
   -- memory leak in the /find command
+  -- memory leak for every Westwood Online game result that could not be used
   -- configuration lines without spaces around the equals sign are accepted
   -- network masks with host bits set match the network they describe
 
 [BUILD AND TESTS]
   -- packages for Linux, macOS and Windows are built for every change
-  -- unit tests for the common library and protocol tests that drive a running
-     server, also run with address and undefined behaviour sanitizers
+  -- unit tests for the common library and protocol tests that drive running
+     servers (Battle.net, Warcraft III and Westwood Online logins, telnet,
+     IRC, and a Diablo II realm with a simulated game server), also run with
+     address and undefined behaviour sanitizers
   -- Windows packages can be installed to any folder
 
  Changelog for SVN TRUNK (since 1.8.5)

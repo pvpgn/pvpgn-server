@@ -41,6 +41,10 @@ class Server:
         self.ports = {}
         self.logfile = None
         self._stdout = None
+        self.realm = None
+        self.helpers = {}
+        self.exit_codes = {}
+        self.root = None
 
     @staticmethod
     def _find(root, names):
@@ -82,10 +86,14 @@ class Server:
                 for key, value in values.items():
                     handle.write('"%s"="%s"\n' % (key, value))
 
-    def start(self, extra_config=None):
+    def start(self, extra_config=None, realm=None):
+        """Start bnetd, and with realm="Name" also the Diablo II realm
+        servers d2cs and d2dbs, set up as one closed realm of that name."""
         self.workdir = tempfile.mkdtemp(prefix="pvpgn-test-")
         root = os.path.join(self.workdir, "root")
         shutil.copytree(self.install_root, root)
+        self.root = root
+        self.realm = realm
 
         self._write_accounts(root)
 
@@ -115,7 +123,10 @@ class Server:
         else:
             cwd = os.path.dirname(os.path.dirname(conf))
 
-        self.ports = {name: free_port() for name in ("bnet", "w3route", "telnet", "irc")}
+        self.ports = {name: free_port() for name in ("bnet", "w3route", "telnet", "irc", "d2cs", "d2dbs")}
+        if realm:
+            with open(self._find(root, ["realm.conf"]), "a", encoding="latin-1") as handle:
+                handle.write('\n"%s" "test realm" 127.0.0.1:%d\n' % (realm, self.ports["d2cs"]))
         self.logfile = os.path.join(self.workdir, "bnetd.log")
         overrides = {
             "servaddrs": '"127.0.0.1:%d"' % self.ports["bnet"],
@@ -140,28 +151,67 @@ class Server:
         self.process = subprocess.Popen(
             [exe, "-f", "-c", conf], cwd=cwd,
             stdout=self._stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        self._wait_until_listening()
+        self._wait_until_listening("bnet", self.process, "bnetd")
+        if realm:
+            self._start_helper("d2dbs", cwd, {
+                "servaddrs": "127.0.0.1:%d" % self.ports["d2dbs"],
+                "gameservlist": "127.0.0.1",
+                "shutdown_delay": "0",
+            })
+            self._start_helper("d2cs", cwd, {
+                "shutdown_delay": "0",
+                "realmname": realm,
+                "servaddrs": "127.0.0.1:%d" % self.ports["d2cs"],
+                "gameservlist": "127.0.0.1",
+                "bnetdaddr": "127.0.0.1:%d" % self.ports["bnet"],
+                "s2s_retryinterval": "1",
+            })
         return self
 
-    def _wait_until_listening(self, timeout=30.0):
+    def _start_helper(self, name, cwd, overrides):
+        """Start d2cs or d2dbs from the same private tree."""
+        exe = self._find(self.root, [name + ".exe", name])
+        conf = self._find(self.root, [name + ".conf"])
+        logfile = os.path.join(self.workdir, name + ".log")
+        overrides = dict(overrides, logfile='"%s"' % logfile.replace("\\", "/"),
+                         loglevels="fatal,error,warn,info,debug,trace")
+        with open(conf, "a", encoding="latin-1") as handle:
+            handle.write("\n")
+            for key, value in overrides.items():
+                handle.write("%s = %s\n" % (key, value))
+        stdout = open(os.path.join(self.workdir, name + ".stdout.log"), "wb")
+        process = subprocess.Popen([exe, "-f", "-c", conf], cwd=cwd, stdout=stdout,
+                                   stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        self.helpers[name] = (process, stdout)
+        self._wait_until_listening(name, process, name)
+
+    def _wait_until_listening(self, port, process, name, timeout=30.0):
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if self.process.poll() is not None:
-                raise RuntimeError("bnetd exited with code %s during start-up\n%s"
-                                   % (self.process.returncode, self.log_tail()))
+            if process.poll() is not None:
+                raise RuntimeError("%s exited with code %s during start-up\n%s"
+                                   % (name, process.returncode, self.log_tail()))
             try:
-                socket.create_connection(("127.0.0.1", self.ports["bnet"]), timeout=1).close()
+                socket.create_connection(("127.0.0.1", self.ports[port]), timeout=1).close()
                 return
             except OSError:
                 time.sleep(0.2)
-        raise RuntimeError("bnetd did not start listening in time\n" + self.log_tail())
+        raise RuntimeError("%s did not start listening in time\n%s" % (name, self.log_tail()))
 
     def is_running(self):
         return self.process is not None and self.process.poll() is None
 
+    def stopped_servers(self):
+        """Names of the servers that are no longer running."""
+        stopped = [] if self.is_running() else ["bnetd"]
+        return stopped + [name for name, (process, _stdout) in self.helpers.items() if process.poll() is not None]
+
     def log_text(self):
         parts = []
-        for path in (self.logfile, os.path.join(self.workdir or "", "stdout.log")):
+        names = ["bnetd.log", "stdout.log"]
+        for helper in self.helpers:
+            names += [helper + ".log", helper + ".stdout.log"]
+        for path in (os.path.join(self.workdir or "", name) for name in names):
             try:
                 with open(path, "r", encoding="latin-1") as handle:
                     parts.append(handle.read())
@@ -172,9 +222,24 @@ class Server:
     def log_tail(self, lines=40):
         return "\n".join(self.log_text().splitlines()[-lines:])
 
+    @staticmethod
+    def _stop_process(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        return process.returncode
+
     def stop(self):
-        """Stop the server and return its exit code."""
+        """Stop the servers and return bnetd's exit code; the exit codes of
+        the realm servers are kept in exit_codes."""
         code = None
+        for name, (process, stdout) in self.helpers.items():
+            self.exit_codes[name] = self._stop_process(process)
+            stdout.close()
         if self.process is not None:
             if self.process.poll() is None:
                 self.process.terminate()
