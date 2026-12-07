@@ -83,7 +83,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake zlib1g-dev libcurl4-openssl-dev liblua5.1-0-dev
+          sudo apt-get install -y build-essential cmake zlib1g-dev libcurl4-openssl-dev liblua5.1-0-dev libsqlite3-dev
 
       - name: Configure
         run: >
@@ -91,6 +91,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DWITH_LUA=true
+          -DWITH_SQLITE3=true
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer"
 
       - name: Build
@@ -107,6 +108,14 @@ jobs:
           DESTDIR="$PWD/stage" cmake --install build
           LSAN_OPTIONS="suppressions=$PWD/src/test/protocol/lsan.supp:print_suppressions=0" \
           PVPGN_FUZZ_ROUNDS=300 \
+            python3 src/test/protocol/run_all.py --install-root stage/usr/local
+
+      # Once more with the accounts kept in an SQLite database instead of
+      # files, which covers the SQL storage layer shared by every database.
+      - name: Protocol tests (SQLite storage)
+        run: |
+          LSAN_OPTIONS="suppressions=$PWD/src/test/protocol/lsan.supp:print_suppressions=0" \
+          PVPGN_FUZZ_ROUNDS=300 PVPGN_TEST_STORAGE=sqlite3 \
             python3 src/test/protocol/run_all.py --install-root stage/usr/local
 
   macos:

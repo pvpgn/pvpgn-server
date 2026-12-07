@@ -63,6 +63,42 @@ class Server:
         self.accounts.append((username, password, attributes))
         return self
 
+    def _write_accounts_sqlite(self, path):
+        """Seed the accounts into the SQLite database, which the server has
+        already filled with its tables: one table per attribute group, one
+        column per attribute, one row per account."""
+        import sqlite3
+        database = sqlite3.connect(path)
+        tables = [row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        for index, (username, password, attributes) in enumerate(self.accounts):
+            uid = index + 1
+            values = {
+                "BNET__username": username.lower(),
+                "BNET__acct__username": username,
+                "BNET__acct__userid": str(uid),
+                "BNET__acct__passhash1": "".join("%08x" % word for word in
+                                                 xsha1(password.lower().encode("latin-1"))),
+            }
+            values.update(attributes)
+            by_table = {"profile": {}, "Record": {}, "friend": {}}
+            for key, value in values.items():
+                group, column = key.split("__", 1)
+                by_table.setdefault(group, {})[column.replace("__", "_")] = value
+            for group, columns in by_table.items():
+                table = "pvpgn_" + group
+                if table not in tables:
+                    raise RuntimeError("the server did not create the table " + table)
+                known = [row[1] for row in database.execute("PRAGMA table_info(%s)" % table)]
+                for name in columns:
+                    if name not in known:
+                        database.execute("ALTER TABLE %s ADD COLUMN %s VARCHAR(128)" % (table, name))
+                names = ["uid"] + list(columns)
+                database.execute("INSERT INTO %s (%s) VALUES (%s)"
+                                 % (table, ", ".join(names), ", ".join("?" for _ in names)),
+                                 [uid] + list(columns.values()))
+        database.commit()
+        database.close()
+
     def _write_accounts(self, root):
         if not self.accounts:
             return
@@ -95,7 +131,15 @@ class Server:
         self.root = root
         self.realm = realm
 
-        self._write_accounts(root)
+        # PVPGN_TEST_STORAGE=sqlite3 keeps the accounts in an SQLite database
+        # instead of files; it needs servers built with WITH_SQLITE3.
+        self.storage = os.environ.get("PVPGN_TEST_STORAGE", "file")
+        if self.storage == "sqlite3":
+            self.database = os.path.join(self.workdir, "users.db")
+        elif self.storage == "file":
+            self._write_accounts(root)
+        else:
+            raise RuntimeError("unknown PVPGN_TEST_STORAGE: " + self.storage)
 
         exe = self._find(root, ["bnetd.exe", "bnetd"])
         conf = self._find(root, ["bnetd.conf"])
@@ -139,6 +183,9 @@ class Server:
             "track": "0",
             "new_accounts": "true",
         }
+        if self.storage == "sqlite3":
+            overrides["storage_path"] = ('"sql:mode=sqlite3;name=%s;default=0;prefix=pvpgn_"'
+                                         % self.database.replace("\\", "/"))
         if extra_config:
             overrides.update(extra_config)
         # later lines win, so appending is enough to override
@@ -148,6 +195,17 @@ class Server:
                 handle.write("%s = %s\n" % (key, value))
 
         self._stdout = open(os.path.join(self.workdir, "stdout.log"), "wb")
+        if self.storage == "sqlite3" and self.accounts:
+            # The server creates its tables, with their defaults, the first
+            # time it starts. Let it do that, then add the accounts.
+            first = subprocess.Popen(
+                [exe, "-f", "-c", conf], cwd=cwd,
+                stdout=self._stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            try:
+                self._wait_until_listening("bnet", first, "bnetd")
+            finally:
+                self._stop_process(first)
+            self._write_accounts_sqlite(self.database)
         self.process = subprocess.Popen(
             [exe, "-f", "-c", conf], cwd=cwd,
             stdout=self._stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
