@@ -417,6 +417,7 @@ SID_ENTERCHAT = 0x0a
 SID_JOINCHANNEL = 0x0c
 SID_CHATCOMMAND = 0x0e
 SID_CHATEVENT = 0x0f
+SID_STARTADVEX3 = 0x1c
 SID_PING = 0x25
 SID_GETLADDERDATA = 0x2e
 SID_LOGONRESPONSE2 = 0x3a
@@ -631,6 +632,25 @@ class BnetClient:
 
     def say(self, text):
         self.send(SID_CHATCOMMAND, text.encode("latin-1") + b"\0")
+
+    def create_game(self, name, password="", host="host"):
+        """Advertise a game the way Starcraft does; return the status, 0 for success."""
+        info = ",44,14,6,2,1,1,1,3b2a2e2d,3,%s\r(2)Challenger.scm\r" % host
+        self.send(SID_STARTADVEX3, struct.pack("<HHIHHII", 0, 0, 0, 2, 1, 0, 0)
+                  + name.encode("latin-1") + b"\0" + password.encode("latin-1") + b"\0"
+                  + info.encode("latin-1") + b"\0")
+        return struct.unpack("<I", self.expect(SID_STARTADVEX3)[:4])[0]
+
+    def texts(self, seconds=1.0):
+        """The texts of the chat events that arrive in the next moment."""
+        found = []
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                found.append(self.next_event(max(0.05, deadline - time.time()))[2])
+            except AssertionError:
+                break
+        return found
 
     def next_event(self, timeout=None):
         """Return the next chat event as (event id, username, text)."""
