@@ -474,6 +474,14 @@ class RegressionTests(unittest.TestCase):
             c = wol.WolClient(server.ports["wolv2"])
             c.login("alice", "alicepw")
             c.send("PRIVMSG matchbot :Match COU=1, COL=2, LOC=3, RAT=0")
+            # the request a Red Alert 2 client sent in the crash report
+            c.send("PRIVMSG matchbot :Match COU=-2, COL=-2, MBR=1, LOC=21, RAT=1, RES=800, "
+                   "ADR=-507200742, NAT=1, PRT=1264")
+            other = wol.WolClient(server.ports["wolv2"])
+            other.login("bob", "bobpw")
+            other.send("PRIVMSG matchbot :Match COU=-2, COL=-2, MBR=1, LOC=21, RAT=1, RES=800, "
+                       "ADR=-507200742, NAT=1, PRT=1265")
+            time.sleep(1.0)
         alive, reports, _ = self._run(trigger)
         self._assert_clean(alive, reports, "PRIVMSG matchbot")
 
