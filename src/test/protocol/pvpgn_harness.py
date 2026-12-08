@@ -259,7 +259,9 @@ class Server:
         self.helpers[name] = (process, stdout)
         self._wait_until_listening(name, process, name)
 
-    def _wait_until_listening(self, port, process, name, timeout=30.0):
+    # Creating the tables of an SQLite database takes a slow machine more
+    # than half a minute; a server that fails to start is noticed at once.
+    def _wait_until_listening(self, port, process, name, timeout=180.0):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if process.poll() is not None:
