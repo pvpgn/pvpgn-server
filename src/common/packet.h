@@ -93,7 +93,7 @@ namespace pvpgn
 		/* next part looks just like it would on the network (no padding, byte for byte) */
 		union
 		{
-			char data[MAX_PACKET_SIZE];
+			char data[MAX_PACKET_BUFFER_SIZE];
 
 			t_bnet_generic              bnet;
 			t_file_generic              file;
