@@ -149,6 +149,16 @@ void randTests()
 	assert(BigInt::random(32) > BigInt());
 	assert(BigInt::random(64) > BigInt());
 	assert(BigInt::random(128) > BigInt());
+	// two numbers from the system's random source do not repeat
+	assert(!(BigInt::random(32) == BigInt::random(32)));
+	// and use every bit: the top bit of 64 numbers is not always clear
+	bool top_bit_seen = false;
+	for (int i = 0; i < 64; i++)
+	{
+		if (BigInt::random(4) > BigInt((std::uint32_t)0x7FFFFFFF))
+			top_bit_seen = true;
+	}
+	assert(top_bit_seen);
 }
 
 void powmTests()

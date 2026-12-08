@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 #include <sstream>
 
@@ -527,9 +528,13 @@ namespace pvpgn
 	BigInt
 		BigInt::random(int size)
 	{
+			// These numbers are the secret keys and salts of the Warcraft III
+			// login, so they come from the system's random source. rand() gave
+			// 15 bits per 32 on Windows and could be predicted from the time
+			// the server started.
+			static std::random_device source;
 			BigInt result;
-			int i, j;
-			unsigned int r;
+			int i;
 
 			assert(size > 0);
 			assert(size%sizeof(bigint_base) == 0);
@@ -537,14 +542,8 @@ namespace pvpgn
 			result.segment_count = size / sizeof(bigint_base);
 			result.segment = (bigint_base*)xrealloc(result.segment, result.segment_count * sizeof(bigint_base));
 
-			for (i = 0; i < result.segment_count; i++){
-				result.segment[i] = 0;
-				for (j = 0; j < sizeof(bigint_base); j += sizeof(unsigned int)){
-					r = rand();
-					result.segment[i] <<= (sizeof(unsigned int));
-					result.segment[i] = result.segment[i] + r;
-				}
-			}
+			for (i = 0; i < result.segment_count; i++)
+				result.segment[i] = static_cast<bigint_base>(source());
 
 			return result;
 		}
