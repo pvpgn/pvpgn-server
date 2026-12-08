@@ -19,6 +19,11 @@
 #define INCLUDED_FIELD_SIZES_TYPES
 
 const unsigned MAX_PACKET_SIZE = 3072;
+/* A Diablo II game server sends a whole character save to d2dbs in one
+ * packet, and a save can be far larger than MAX_PACKET_SIZE. */
+const unsigned MAX_D2DBS_PACKET_SIZE = 65535;
+/* room in a packet: the largest size any packet class may have */
+const unsigned MAX_PACKET_BUFFER_SIZE = 65535;
 const unsigned MAX_WOL_GAMERES_PACKET_SIZE = 65535;
 const unsigned MAX_NORMAL_TYPE = 0xffff;
 const unsigned MAX_FILE_TYPE = 0xffff;

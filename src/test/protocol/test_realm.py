@@ -343,6 +343,18 @@ class DatabaseTests(RealmTestCase):
         database.lock("Anya", "Frozen", False)
         self.assertEqual(database.load("Anya", "Frozen"), (0, changed))
 
+    def test_save_and_load_a_large_character(self):
+        # a character with a full inventory takes several kilobytes
+        self.player("Halbu", "Anvil")
+        database = self.database()
+        _status, original = database.load("Halbu", "Anvil")
+        for size in (3000, 4000, 7000):
+            padding = bytes(index % 251 for index in range(size - len(original)))
+            changed = with_checksum(original + padding)
+            self.assertEqual(database.save("Halbu", "Anvil", changed), 0, "saving %d bytes" % size)
+            database.lock("Halbu", "Anvil", False)
+            self.assertEqual(database.load("Halbu", "Anvil"), (0, changed), "loading %d bytes" % size)
+
     def test_corrupt_save_is_refused(self):
         self.player("Nihlathak", "Traitor")
         database = self.database()

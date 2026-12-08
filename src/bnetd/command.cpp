@@ -3336,6 +3336,10 @@ namespace pvpgn
 			LIST_TRAVERSE_CONST(connlist(), curr)
 			{
 				conn = (t_connection*)elem_get_data(curr);
+				// the short list is of users; "/con all" also shows connections
+				// that have not logged in
+				if (text[0] == '\0' && !conn_get_account(conn))
+					continue;
 				std::snprintf(name, sizeof name, "%s", conn_get_account(conn) ? conn_get_username(conn) : "(none)");
 
 				std::string channel_name;
@@ -3714,8 +3718,20 @@ namespace pvpgn
 			else
 			if (!(game = gamelist_find_game_available(text, conn_get_clienttag(c), game_type_all)))
 			{
-				message_send_text(c, message_type_error, c, localize(c, "That game does not exist."));
-				return -1;
+				// "/gameinfo <game name> <client tag>" looks among the games of
+				// another client, which is the only way for a bot or telnet user
+				std::string name = text;
+				std::string::size_type space = name.rfind(' ');
+				t_clienttag clienttag = 0;
+				if (space != std::string::npos && space > 0)
+					clienttag = tag_validate_client(name.substr(space + 1).c_str());
+				if (clienttag)
+					game = gamelist_find_game_available(name.substr(0, space).c_str(), clienttag, game_type_all);
+				if (!game)
+				{
+					message_send_text(c, message_type_error, c, localize(c, "That game does not exist."));
+					return -1;
+				}
 			}
 			std::string pub = localize(c, "public");
 			std::string prv = localize(c, "private");

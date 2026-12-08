@@ -16,13 +16,29 @@ import tempfile
 import time
 
 
+_PORTS_GIVEN = set()
+
+
 def free_port():
-    """Ask the OS for a TCP port nobody is using right now."""
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    return port
+    """Ask the OS for a port nobody is using right now, for TCP and for UDP
+    (bnetd opens both on its game port), and never give the same one twice."""
+    for _attempt in range(200):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        if port in _PORTS_GIVEN:
+            continue
+        datagram = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            datagram.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        finally:
+            datagram.close()
+        _PORTS_GIVEN.add(port)
+        return port
+    raise RuntimeError("could not find a free port")
 
 
 class Server:
@@ -243,7 +259,9 @@ class Server:
         self.helpers[name] = (process, stdout)
         self._wait_until_listening(name, process, name)
 
-    def _wait_until_listening(self, port, process, name, timeout=30.0):
+    # Creating the tables of an SQLite database takes a slow machine more
+    # than half a minute; a server that fails to start is noticed at once.
+    def _wait_until_listening(self, port, process, name, timeout=180.0):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if process.poll() is not None:
@@ -278,7 +296,10 @@ class Server:
         return "\n".join(parts)
 
     def log_tail(self, lines=40):
-        return "\n".join(self.log_text().splitlines()[-lines:])
+        """The errors the servers logged, then the last lines of the logs."""
+        text = self.log_text().splitlines()
+        errors = [line for line in text if "[error]" in line or "[fatal]" in line]
+        return "\n".join(errors[:20] + ["..."] + text[-lines:])
 
     @staticmethod
     def _stop_process(process):
@@ -396,6 +417,7 @@ SID_ENTERCHAT = 0x0a
 SID_JOINCHANNEL = 0x0c
 SID_CHATCOMMAND = 0x0e
 SID_CHATEVENT = 0x0f
+SID_STARTADVEX3 = 0x1c
 SID_PING = 0x25
 SID_GETLADDERDATA = 0x2e
 SID_LOGONRESPONSE2 = 0x3a
@@ -610,6 +632,25 @@ class BnetClient:
 
     def say(self, text):
         self.send(SID_CHATCOMMAND, text.encode("latin-1") + b"\0")
+
+    def create_game(self, name, password="", host="host"):
+        """Advertise a game the way Starcraft does; return the status, 0 for success."""
+        info = ",44,14,6,2,1,1,1,3b2a2e2d,3,%s\r(2)Challenger.scm\r" % host
+        self.send(SID_STARTADVEX3, struct.pack("<HHIHHII", 0, 0, 0, 2, 1, 0, 0)
+                  + name.encode("latin-1") + b"\0" + password.encode("latin-1") + b"\0"
+                  + info.encode("latin-1") + b"\0")
+        return struct.unpack("<I", self.expect(SID_STARTADVEX3)[:4])[0]
+
+    def texts(self, seconds=1.0):
+        """The texts of the chat events that arrive in the next moment."""
+        found = []
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                found.append(self.next_event(max(0.05, deadline - time.time()))[2])
+            except AssertionError:
+                break
+        return found
 
     def next_event(self, timeout=None):
         """Return the next chat event as (event id, username, text)."""

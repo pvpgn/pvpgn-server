@@ -32,6 +32,13 @@
 namespace pvpgn
 {
 
+	/* the largest size a packet of this class may have */
+	static unsigned int packet_max_size(t_packet const * packet)
+	{
+		return packet->pclass == packet_class_d2dbs_d2gs ? MAX_D2DBS_PACKET_SIZE : MAX_PACKET_SIZE;
+	}
+
+
 	extern t_packet * packet_create(t_packet_class pclass)
 	{
 		t_packet * temp;
@@ -1054,7 +1061,7 @@ namespace pvpgn
 			return 0;
 		}
 
-		if (size > MAX_PACKET_SIZE)
+		if (size > packet_max_size(packet))
 		{
 			eventlog(eventlog_level_error, __FUNCTION__, "packet has bad size {}", size);
 			return 0;
@@ -1070,7 +1077,7 @@ namespace pvpgn
 			eventlog(eventlog_level_error, __FUNCTION__, "got NULL packet");
 			return -1;
 		}
-		if (size > MAX_PACKET_SIZE)
+		if (size > packet_max_size(packet))
 		{
 			eventlog(eventlog_level_error, __FUNCTION__, "got bad size {}", size);
 			return -1;
@@ -1232,13 +1239,13 @@ namespace pvpgn
 
 		len = std::strlen(str) + 1;
 		size = packet_get_size(packet);
-		if (size >= MAX_PACKET_SIZE)
+		if (size >= packet_max_size(packet))
 			return -1;
 
-		if (MAX_PACKET_SIZE - (unsigned int)size > len)
+		if (packet_max_size(packet) - (unsigned int)size > len)
 			addlen = len;
 		else
-			addlen = MAX_PACKET_SIZE - size;
+			addlen = packet_max_size(packet) - size;
 		if (addlen < 1)
 			return -1;
 
@@ -1269,13 +1276,13 @@ namespace pvpgn
 
 		len = std::strlen(str);
 		size = packet_get_size(packet);
-		if (size >= MAX_PACKET_SIZE)
+		if (size >= packet_max_size(packet))
 			return -1;
 
-		if (MAX_PACKET_SIZE - (unsigned int)size > len)
+		if (packet_max_size(packet) - (unsigned int)size > len)
 			addlen = len;
 		else
-			addlen = MAX_PACKET_SIZE - size;
+			addlen = packet_max_size(packet) - size;
 		if (addlen < 1)
 			return -1;
 
@@ -1303,13 +1310,13 @@ namespace pvpgn
 		}
 
 		size = packet_get_size(packet);
-		if (size >= MAX_PACKET_SIZE)
+		if (size >= packet_max_size(packet))
 			return -1;
 
-		if (MAX_PACKET_SIZE - (unsigned int)size > lstr_get_len(lstr))
+		if (packet_max_size(packet) - (unsigned int)size > lstr_get_len(lstr))
 			addlen = lstr_get_len(lstr);
 		else
-			addlen = MAX_PACKET_SIZE - size;
+			addlen = packet_max_size(packet) - size;
 		if (addlen < 1)
 			return -1;
 
@@ -1338,13 +1345,13 @@ namespace pvpgn
 		}
 
 		size = packet_get_size(packet);
-		if (size >= MAX_PACKET_SIZE)
+		if (size >= packet_max_size(packet))
 			return -1;
 
-		if (MAX_PACKET_SIZE - (unsigned int)size > len)
+		if (packet_max_size(packet) - (unsigned int)size > len)
 			addlen = len;
 		else
-			addlen = MAX_PACKET_SIZE - size;
+			addlen = packet_max_size(packet) - size;
 		if (addlen < 1)
 			return -1;
 
@@ -1365,7 +1372,7 @@ namespace pvpgn
 			return NULL;
 		}
 		size = (unsigned int)packet_get_size(packet);
-		if (offset >= size || (((offset >= MAX_PACKET_SIZE) && (packet->pclass != packet_class_wolgameres)) || (offset >= MAX_WOL_GAMERES_PACKET_SIZE)))
+		if (offset >= size || (((offset >= packet_max_size(packet)) && (packet->pclass != packet_class_wolgameres)) || (offset >= MAX_WOL_GAMERES_PACKET_SIZE)))
 		{
 			eventlog(eventlog_level_error, __FUNCTION__, "got bad offset {} for packet size {}", offset, size);
 			return NULL;
@@ -1385,7 +1392,7 @@ namespace pvpgn
 			return NULL;
 		}
 		size = (unsigned int)packet_get_size(packet);
-		if (offset >= size || (((offset >= MAX_PACKET_SIZE) && (packet->pclass != packet_class_wolgameres)) || (offset >= MAX_WOL_GAMERES_PACKET_SIZE)))
+		if (offset >= size || (((offset >= packet_max_size(packet)) && (packet->pclass != packet_class_wolgameres)) || (offset >= MAX_WOL_GAMERES_PACKET_SIZE)))
 		{
 			eventlog(eventlog_level_error, __FUNCTION__, "got bad offset {} for packet size {}", offset, size);
 			return NULL;
@@ -1403,7 +1410,7 @@ namespace pvpgn
 			return NULL;
 		}
 
-		if (((offset >= MAX_PACKET_SIZE) && (packet->pclass != packet_class_wolgameres)) || (offset >= MAX_WOL_GAMERES_PACKET_SIZE))
+		if (((offset >= packet_max_size(packet)) && (packet->pclass != packet_class_wolgameres)) || (offset >= MAX_WOL_GAMERES_PACKET_SIZE))
 		{
 			eventlog(eventlog_level_error, __FUNCTION__, "got bad offset {} for packet", offset);
 			return NULL;

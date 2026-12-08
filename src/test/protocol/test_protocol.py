@@ -359,6 +359,47 @@ class ChatTests(ProtocolTestCase):
         nina.say("/find nina")
         nina.wait_text("This command is reserved for admins.")
 
+    def test_gameinfo_for_another_client(self):
+        host = self.logged_in("gamehost", product="STAR")
+        host.enter_chat("gamehost")
+        self.assertEqual(host.create_game("Arena One", host="gamehost"), 0)
+
+        # a client of another game does not see it by name alone ...
+        other = self.logged_in("onlooker", product="D2XP")
+        other.enter_chat("onlooker")
+        other.texts(0.5)
+        other.say("/gameinfo Arena One")
+        self.assertIn("That game does not exist.", other.texts())
+        # ... but can ask for the games of that client
+        other.say("/gameinfo Arena One STAR")
+        answer = other.texts()
+        self.assertTrue(any(text.startswith("Name: Arena One ") for text in answer), answer)
+        # a name that only looks like it ends in a client tag still fails
+        other.say("/gameinfo Arena STAR")
+        self.assertIn("That game does not exist.", other.texts())
+
+        # the host keeps finding its own game without a tag
+        host.say("/gameinfo Arena One")
+        answer = host.texts()
+        self.assertTrue(any(text.startswith("Name: Arena One ") for text in answer), answer)
+
+    def test_connections_lists_users(self):
+        # a connection that never logs in
+        idle = self.game_client("STAR")
+        self.assertEqual(idle.handshake(), 0)
+        ursula = self.in_channel("ursula", "Test Channel 11")
+        ursula.texts(0.5)
+
+        ursula.say("/con")
+        short = ursula.texts()
+        self.assertTrue(any("ursula" in text for text in short), short)
+        self.assertFalse(any("(none)" in text for text in short), short)
+
+        ursula.say("/con all")
+        full = ursula.texts()
+        self.assertTrue(any("ursula" in text for text in full), full)
+        self.assertTrue(any("(none)" in text for text in full), full)
+
     def test_unknown_command_is_an_error(self):
         olga = self.in_channel("olga", "Test Channel 10")
         olga.say("/this-is-not-a-command")
